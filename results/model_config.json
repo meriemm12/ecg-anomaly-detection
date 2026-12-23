@@ -1,0 +1,14 @@
+{
+    "model": "Conv1D Autoencoder",
+    "input_channels": 1,
+    "input_length": 250,
+    "training_data": "Normal heartbeats only",
+    "normalization": "Per-heartbeat Z-score",
+    "batch_size": 128,
+    "epochs": 20,
+    "learning_rate": 0.001,
+    "loss_function": "MSELoss",
+    "anomaly_score": "Negative reconstruction error",
+    "threshold_percentile": 95,
+    "threshold": -3.8375870644813403e-05
+}
