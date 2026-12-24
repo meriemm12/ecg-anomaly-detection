@@ -6,9 +6,10 @@
     "normalization": "Per-heartbeat Z-score",
     "batch_size": 128,
     "epochs": 20,
+    "bottleneck": 16,
     "learning_rate": 0.001,
     "loss_function": "MSELoss",
-    "anomaly_score": "Negative reconstruction error",
+    "anomaly_score": "Reconstruction error",
     "threshold_percentile": 95,
-    "threshold": -3.8375870644813403e-05
+    "threshold": 0.07224418967962265
 }

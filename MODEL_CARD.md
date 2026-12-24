@@ -9,7 +9,9 @@
 
 The objective of this model is to identify potentially abnormal ECG heartbeats by learning to reconstruct normal heartbeat patterns.
 
-The model is trained exclusively on normal heartbeats. Reconstruction errors are then used to distinguish between normal and abnormal patterns.
+The model is trained exclusively on normal heartbeats. Reconstruction errors are then used as anomaly scores to distinguish between normal and potentially abnormal patterns.
+
+Higher reconstruction errors indicate more anomalous heartbeats.
 
 ## 2. Dataset
 
@@ -40,16 +42,22 @@ A one-dimensional Convolutional Autoencoder (Conv1D Autoencoder) was implemented
 - Conv1D: 16 → 32 filters
 - Conv1D: 32 → 64 filters
 - ReLU activation functions
+- Flatten layer
+- Fully connected layer compressing the representation to 16 dimensions.
 
 **Decoder:**
+- Fully connected layer expanding the 16-dimensional representation
+- Unflatten layer
 - ConvTranspose1D: 64 → 32 filters
 - ConvTranspose1D: 32 → 16 filters
 - ConvTranspose1D: 16 → 1 filter
 
-The encoder compresses the input heartbeat into a smaller representation, while the decoder reconstructs the original signal.
+The encoder compresses each input heartbeat into a 16-dimensional latent representation (bottleneck). The decoder uses this representation to reconstruct the original ECG signal.
 
 **Input shape:** (1, 250)  
-**Output shape:** (1, 250)
+**Output shape:** (1, 250)  
+**Latent dimension:** 16  
+**Number of trainable parameters:** 83,217
 
 ## 4. Training Configuration
 
@@ -63,29 +71,31 @@ The encoder compresses the input heartbeat into a smaller representation, while 
 | Number of epochs | 20 |
 | Training samples | 60,195 normal heartbeats |
 
-The model was trained using normal heartbeats only.
+The model was trained using normal heartbeats only. Validation loss was also calculated using normal validation heartbeats.
 
 ## 5. Anomaly Scoring and Threshold Selection
 
-Initially, reconstruction error was investigated as the anomaly score, based on the conventional assumption that abnormal heartbeats should produce higher reconstruction errors.
+Reconstruction error was used as the anomaly score.
 
-However, the validation ROC-AUC was:
+The error is calculated using Mean Squared Error (MSE) between the original heartbeat and its reconstructed version.
 
-- Original reconstruction error: 0.3613
-- Negative reconstruction error: 0.6387
+**Anomaly Score = Reconstruction Error**
 
-The reversed score was therefore investigated as an alternative.
+Higher scores indicate greater reconstruction error and are treated as more anomalous.
 
-**Final anomaly score:**
+The anomaly threshold was selected using the 95th percentile of reconstruction errors from normal validation heartbeats.
 
-Anomaly Score = - Reconstruction Error
+**Threshold:** Approximately 0.07224
 
-The threshold was selected using the 95th percentile of normal validation anomaly scores, targeting an approximately 5% false-positive rate on normal validation samples.
+This threshold was determined using normal validation data only, without using abnormal validation labels or test labels for threshold selection.
 
-**Final threshold:** -0.00003837587
+Validation performance was also assessed using ROC-AUC and PR-AUC.
 
-The threshold was selected using validation data only.
-The direction of the anomaly score was selected based on validation performance. The test set was kept separate for final evaluation.
+| Metric | Result |
+|---|---:|
+| Validation ROC-AUC | 0.7723 |
+| Validation PR-AUC | 0.2654 |
+| Random PR-AUC baseline | 0.1188 |
 
 ## 6. Final Test Performance
 
@@ -93,30 +103,24 @@ The final model was evaluated on 15,918 test heartbeats.
 
 | Metric | Result |
 |---|---:|
-| Accuracy | 86.31% |
-| Precision (abnormal) | 37.45% |
-| Recall (abnormal) | 51.48% |
-| F1-score (abnormal) | 43.36% |
+| Accuracy | 87.57% |
+| Precision (abnormal) | 28.69% |
+| Recall (abnormal) | 14.88% |
+| F1-score (abnormal) | 19.59% |
 
-### Confusion Matrix
+The model achieved a higher ROC-AUC on validation than random ranking, and abnormal heartbeats generally had higher reconstruction errors than normal heartbeats.
 
-| | Predicted Normal | Predicted Abnormal |
-|---|---:|---:|
-| Actual Normal | 12,905 | 1,393 |
-| Actual Abnormal | 786 | 834 |
-
-The model correctly identified 834 abnormal heartbeats out of 1,620.
+However, the test results show that the selected threshold detects only a relatively small proportion of abnormal heartbeats.
 
 ## 7. Limitations and Considerations
 
-- The reversed reconstruction-error direction is an unusual result for a conventional reconstruction-based anomaly detector.
-- The model produces false positives and misses some abnormal heartbeats.
-- Its performance is moderate and requires further investigation and improvement.
-- Per-heartbeat normalization and 
-  differences in heartbeat morphology may influence reconstruction errors.
+- The model has relatively low abnormal-heartbeat recall, meaning that many abnormal heartbeats are not detected.
+- The model produces false positive predictions.
+- Reconstruction errors can vary depending on heartbeat morphology and individual patient characteristics.
+- The results indicate that reconstruction-based anomaly detection alone may not be sufficient for reliable ECG anomaly detection.
 - The model is an educational research prototype and is not intended for clinical diagnosis.
 
-Further work could investigate alternative architectures, preprocessing choices and anomaly detection methods.
+Further work could investigate alternative architectures, threshold-selection strategies, preprocessing choices and complementary anomaly detection methods.
 
 ## 8. Saved Model Artifacts
 
@@ -125,7 +129,9 @@ Further work could investigate alternative architectures, preprocessing choices 
 | `models/ecg_autoencoder.pth` | Trained model weights |
 | `results/model_config.json` | Model configuration and threshold |
 | `results/test_metrics.json` | Final test metrics |
-| `results/test_predictions.npz` | Reconstruction errors, anomaly scores, true labels and predictions |
+| `results/test_predictions.npz` | Test reconstruction errors, anomaly scores, true labels and predictions |
 | `results/validation_predictions.npz` | Validation reconstruction errors, anomaly scores, true labels and predictions |
 
 **Model implementation:** `notebooks/autoencoder_model.ipynb`
+
+**Original experiment backup:** `notebooks/autoencoder_v1_no_bottleneck.ipynb`

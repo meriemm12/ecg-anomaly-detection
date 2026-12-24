@@ -224,3 +224,5 @@ __marimo__/
 
 # Raw ECG dataset
 /data/mitdb/
+# Processed ECG dataset files
+/data/processed/
