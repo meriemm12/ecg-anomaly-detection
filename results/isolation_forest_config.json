@@ -1,0 +1,9 @@
+{
+    "model": "Isolation Forest",
+    "n_estimators": 200,
+    "contamination": "auto",
+    "random_state": 42,
+    "training_data": "X_train_normal.npy",
+    "threshold": 0.04553818972586547,
+    "score_direction": "Higher scores indicate more anomalous heartbeats"
+}

@@ -1,0 +1,15 @@
+{
+    "model": "Prediction-based MLP",
+    "input_samples": 200,
+    "predicted_samples": 50,
+    "hidden_layers": [
+        128,
+        64
+    ],
+    "epochs": 20,
+    "batch_size": 128,
+    "learning_rate": 0.001,
+    "threshold": 0.5853714096989986,
+    "threshold_method": "95th percentile of normal validation errors",
+    "score_direction": "Higher errors indicate more anomalous heartbeats"
+}
