@@ -2,7 +2,7 @@
 
 Deep learning project for ECG heartbeat anomaly detection using the MIT-BIH Arrhythmia Database.
 
-## Member 1 – Data Preparation and Exploration
+## Data Preparation and Exploration
 
 ### Prepared Dataset
 
