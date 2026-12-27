@@ -9,7 +9,7 @@
     "epochs": 20,
     "batch_size": 128,
     "learning_rate": 0.001,
-    "threshold": 0.5853714096989986,
+    "threshold": 0.598453078383724,
     "threshold_method": "95th percentile of normal validation errors",
     "score_direction": "Higher errors indicate more anomalous heartbeats"
 }
