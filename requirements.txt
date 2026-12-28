@@ -1,12 +1,8 @@
 
-numpy
-pandas
-matplotlib
-seaborn
-scipy
-scikit-learn
-wfdb
-torch
-jupyter
-ipykernel
 streamlit
+numpy
+matplotlib
+joblib
+scikit-learn
+torch
+

@@ -358,38 +358,34 @@ except Exception as e:
     st.stop()
 
 
-st.header("Upload an ECG heartbeat")
-st.write("Upload a CSV file containing exactly 250 ECG samples, "
-         "or try a heartbeat from the test dataset.")
 
-uploaded_file = st.file_uploader("Upload ECG heartbeat", type=["csv"])
-use_sample = st.checkbox("Use a sample heartbeat from the test dataset")
+st.header("Upload an ECG heartbeat")
+st.write(
+    "Upload a CSV file containing exactly 250 numerical ECG samples. "
+    "You can download example heartbeat files from the project's "
+    "demo_samples folder on GitHub."
+)
+
+uploaded_file = st.file_uploader(
+    "Upload ECG heartbeat",
+    type=["csv"]
+)
 
 heartbeat = None
 
 if uploaded_file is not None:
     try:
         heartbeat = np.loadtxt(uploaded_file, delimiter=",")
+
         if heartbeat.size != 250 or not np.isfinite(heartbeat).all():
-            st.error("The CSV file must contain exactly 250 numbers.")
+            st.error("The CSV file must contain exactly 250 finite numbers.")
             heartbeat = None
         else:
             heartbeat = heartbeat.reshape(250)
-    except Exception as e:
-        st.error(f"Could not read the CSV file: {e}")
 
-elif use_sample:
-    try:
-        X_test = np.load(DATA_DIR / "X_test.npy")
-        y_test = np.load(DATA_DIR / "y_test.npy")
-    except FileNotFoundError:
-        st.error("Test data not found. See the README to create it.")
-        st.stop()
-    kind = st.radio("Beat type", ["Normal", "Abnormal"], horizontal=True)
-    ids = np.where(y_test == (kind == "Abnormal"))[0]
-    n = st.number_input("Sample number", 0, len(ids) - 1, 0)
-    heartbeat = X_test[ids[n]]
-    st.write("Actual label:", kind)
+    except Exception as e:
+        st.error(f"Could not read the uploaded CSV file: {e}")
+
 
 
 if heartbeat is not None:
