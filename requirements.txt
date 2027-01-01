@@ -1,8 +1,10 @@
-
-streamlit
 numpy
-matplotlib
-joblib
-scikit-learn
+pandas
 torch
-
+scikit-learn==1.10.0
+joblib
+matplotlib
+scipy
+wfdb
+streamlit
+jupyter
