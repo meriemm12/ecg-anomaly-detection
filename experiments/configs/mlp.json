@@ -1,0 +1,23 @@
+
+{
+    "model": "Prediction-based MLP",
+    "architecture": {
+        "input_samples": 200,
+        "hidden_layers": [128, 64],
+        "activation": "ReLU",
+        "output_samples": 50
+    },
+    "training": {
+        "epochs": 20,
+        "batch_size": 128,
+        "optimizer": "Adam",
+        "learning_rate": 0.001,
+        "loss_function": "MSELoss",
+        "device": "CPU"
+    },
+    "anomaly_detection": {
+        "score": "Mean squared prediction error",
+        "threshold_method": "95th percentile of normal validation errors",
+        "score_direction": "Higher errors indicate more anomalous heartbeats"
+    }
+}

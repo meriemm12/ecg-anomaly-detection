@@ -1,0 +1,20 @@
+
+{
+    "model": "Isolation Forest",
+    "input": {
+        "features": 250,
+        "training_data": "Normal training heartbeats only"
+    },
+    "training": {
+        "n_estimators": 200,
+        "contamination": "auto",
+        "max_samples": 256,
+        "random_state": 42
+    },
+    "anomaly_detection": {
+        "score": "Negative decision function",
+        "threshold_method": "95th percentile of normal validation scores",
+        "threshold": 0.04553819,
+        "score_direction": "Higher scores indicate more anomalous heartbeats"
+    }
+}

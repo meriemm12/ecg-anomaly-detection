@@ -37,5 +37,6 @@ in the `results/` directory.
 
 ## Configuration
 
-Model parameters and experimental settings are documented in
-the corresponding notebooks and saved result files where available.
+Model configurations and hyperparameters are documented in the configs/ directory through separate JSON files for the Autoencoder, Isolation Forest, MLP, and Z-score baseline.
+
+The corresponding notebooks contain the implementation details and experimental procedures.

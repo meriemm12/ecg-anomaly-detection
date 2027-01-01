@@ -1,0 +1,29 @@
+
+{
+    "model": "Convolutional Autoencoder",
+    "architecture": {
+        "input_shape": [1, 250],
+        "encoder_channels": [16, 32, 64],
+        "kernel_size": 3,
+        "stride": 2,
+        "activation": "ReLU",
+        "bottleneck_dimension": 16,
+        "decoder": "Transposed convolutions"
+    },
+    "training": {
+        "training_data": "Normal training heartbeats only",
+        "epochs": 20,
+        "batch_size": 128,
+        "optimizer": "Adam",
+        "learning_rate": 0.001,
+        "loss_function": "MSELoss",
+        "random_seed": 0,
+        "device": "CPU"
+    },
+    "anomaly_detection": {
+        "score": "Mean squared reconstruction error",
+        "threshold_method": "95th percentile of normal validation errors",
+        "threshold": 0.07224419,
+        "score_direction": "Higher errors indicate more anomalous heartbeats"
+    }
+}

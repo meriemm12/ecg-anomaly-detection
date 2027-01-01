@@ -1,0 +1,8 @@
+metric,value
+epochs,20
+initial_training_loss,0.0975
+final_training_loss,0.0074
+initial_validation_loss,0.0387
+final_validation_loss,0.0182
+minimum_validation_loss,0.0179
+epoch_of_minimum_validation_loss,19

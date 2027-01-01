@@ -1,9 +1,13 @@
 # Experiment Configurations
 
-The model configurations and hyperparameters are documented
-in the corresponding experiment notebooks.
+This directory contains JSON files documenting the configurations and hyperparameters of the models and baseline methods used in the project.
 
-Saved configuration information, where available, is stored
-in the `results/` directory.
+autoencoder.json: Convolutional Autoencoder configuration.
 
-Separate configuration files were not maintained for every model.
+isolation_forest.json: Isolation Forest configuration.
+
+mlp.json: Prediction-based MLP configuration.
+
+z_score.json: Z-score baseline configuration.
+
+These files provide a consolidated reference for the experimental settings. The corresponding notebooks contain the implementation details and experimental procedures.

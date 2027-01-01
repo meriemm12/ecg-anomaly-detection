@@ -1,0 +1,16 @@
+{
+    "model": "Z-score Baseline",
+    "training": {
+        "method": "Calculate sample-wise mean and standard deviation",
+        "training_data": "Normal training heartbeats only",
+        "model_training_required": false
+    },
+    "anomaly_detection": {
+        "score": "Mean absolute standardized deviation",
+        "epsilon": 1e-8,
+        "threshold_method": "95th percentile of normal validation scores",
+        "threshold": 1.4261,
+        "score_direction": "Higher scores indicate more anomalous heartbeats",
+        "evaluation_level": "Heartbeat level"
+    }
+}
