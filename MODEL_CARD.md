@@ -1,5 +1,23 @@
 # Model Card — ECG Anomaly Detection
 
+## Intended use
+Educational demonstration of anomaly detection on single, segmented heartbeats
+(250 samples, lead MLII, 360 Hz, main peak near sample 100).
+**Not for** diagnosis, screening or any clinical decision.
+
+## All models: test performance (7 unseen patients)
+| Model | ROC-AUC | PR-AUC | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|---:|
+| Isolation Forest (200 trees) | 0.9478 | 0.5991 | 0.6364 | 0.2074 | 0.3128 |
+| Z-score baseline | 0.9418 | 0.5838 | 0.5673 | 0.1198 | 0.1978 |
+| Conv1D autoencoder | 0.9081 | 0.3840 | 0.2869 | 0.1488 | 0.1959 |
+| Prediction MLP (200→50 samples) | 0.5441 | 0.1073 | 0.1420 | 0.0605 | 0.0848 |
+
+Limits common to all: most abnormal beats are missed, performance varies strongly between
+patients, one database only, and only 7 test patients.
+
+The sections below describe the autoencoder, the main deep learning model.
+
 ## 1. Model Overview
 
 **Model name:** Conv1D Autoencoder  
@@ -17,7 +35,7 @@ Higher reconstruction errors indicate more anomalous heartbeats.
 
 **Dataset:** MIT-BIH Arrhythmia Database
 
-The dataset was prepared by Member 1.
+The initial data exploration was done by a classmate; the preparation code was revised by the author (Meriem Hamzaoui).
 
 | Property | Description |
 |---|---|

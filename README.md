@@ -65,7 +65,7 @@ models/       saved trained weights (autoencoder, Isolation Forest, MLP)
 notebooks/    data preparation, training and evaluation
 report/       report sources and figures
 results/      thresholds, predictions and metrics
-src/          Reusable code and documentation for data, models, training and evaluation
+src/          multi-seed experiment script (the main code is in notebooks/)
 ```
 
 Also: `DATASHEET.md`, `MODEL_CARD.md`, `requirements.txt`.
