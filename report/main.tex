@@ -1,0 +1,2678 @@
+\documentclass{article}
+\usepackage{graphicx}
+\usepackage{booktabs,amsmath,amssymb,float,tabularx,url}% Required for inserting images
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+
+\title{DL exam: ECG anomaly detection}
+\author{Meriem Hamzaoui     Groupe:02}
+\date{December 2026}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+\maketitle
+
+\newpage
+
+\tableofcontents
+
+\newpage
+
+\listoffigures
+
+\newpage
+
+\listoftables
+
+\newpage
+
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+The electrocardiogram (ECG) is widely used to monitor the electrical activity
+of the heart, but reviewing long recordings manually is time-consuming.
+Automated detection is difficult because heartbeats differ between patients,
+abnormal beats take many forms and they are much rarer than normal ones. In this
+work, we study abnormal heartbeat detection as an anomaly detection problem, in
+which models learn from normal beats only. We compare a convolutional
+autoencoder, an Isolation Forest and a prediction-based multilayer perceptron,
+together with a simple Z-score baseline, using the MIT-BIH Arrhythmia Database
+with a patient-wise split. The models are evaluated at beat level, and the three
+main models are further analysed through event-based, threshold, drift and error
+analyses. Isolation Forest achieved the best performance, with a test ROC-AUC of
+0.948 and an F1-score of 0.313. The Z-score baseline and autoencoder also achieved relatively high ROC-AUC values of 0.942 and 0.908 respectively, whereas the multilayer perceptron performed poorly (0.544). However, good ranking did not lead to high
+detection, as Isolation Forest still missed 79\% of abnormal beats at its
+threshold, with errors that varied strongly between patients. These results show
+that simple methods can be competitive with neural networks in this setting, and
+that a single global threshold is a key limitation. The three main models are
+available in an educational web application, which is not intended for medical
+diagnosis.
+
+\medskip
+\noindent\textbf{Keywords:} electrocardiogram (ECG), anomaly detection, autoencoder,
+Isolation Forest, arrhythmia, deep learning.
+\newpage
+\section{Introduction}
+
+
+\subsection{Background and Motivation}
+
+The electrocardiogram (ECG) is a widely used, non-invasive medical
+examination that records the electrical activity of the heart
+through electrodes placed on the patient's body. The resulting
+recording is represented as a waveform that reflects the electrical
+impulses associated with each heartbeat. Its main components,
+including the P wave, QRS complex, and T wave, correspond to
+different stages of the heart's electrical activity. By examining
+the shape, duration, and regularity of these waves, healthcare
+professionals can obtain valuable information about heart rate
+and rhythm, as well as identify potential abnormalities
+\cite{vidalECG,clevelandECG}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{figures/ecg-heartbeat-components.jpg}
+    \caption{Schematic ECG of a normal heartbeat with its main components.
+    Diagram by A.~Atkielski, public domain~\cite{atkielski2007}.}
+    \label{fig:ecg_components}
+\end{figure}
+
+
+ECG recordings play an important role in the detection and
+monitoring of various cardiovascular conditions, particularly
+cardiac arrhythmias and abnormalities in electrical conduction.
+However, interpreting these signals is not always straightforward.
+Cardiac patterns may vary considerably between individuals, and
+some abnormalities can appear as subtle changes in waveform
+morphology or heartbeat timing. In addition, recordings may be
+affected by noise and other signal artefacts, which can make the
+identification of relevant patterns more difficult. Furthermore,
+some rhythm disturbances occur intermittently and may not be
+captured during a short examination, highlighting the importance
+of continuous or repeated monitoring in certain situations
+\cite{vidalECG,clevelandECG}.
+
+The increasing availability of digital ECG recordings has created
+opportunities for automated approaches to support their analysis.
+Machine learning and deep learning techniques can process large
+amounts of physiological data and learn patterns directly from
+recorded signals. These techniques have consequently attracted
+growing interest in cardiovascular applications, including
+automated ECG interpretation and the detection of abnormal
+cardiac activity \cite{alghieth2025}.
+
+One approach to this problem is anomaly detection, which focuses
+on identifying observations that deviate from patterns considered
+normal. Unlike conventional supervised classification, which
+typically requires labeled examples of the different classes
+to be recognized, certain anomaly detection approaches can learn
+a representation of normal behavior and subsequently identify
+unusual observations. This is particularly relevant in medical
+applications, where abnormal patterns may be diverse or
+insufficiently represented in the available training data.
+For example, Shan et al.~\cite{shan2022} train an adversarial autoencoder on
+normal ECG heartbeats only and detect abnormal beats as those it cannot
+reconstruct well.
+
+Motivated by these considerations, this project investigates
+the application of normal-only anomaly detection to ECG
+heartbeats. It explores a convolutional autoencoder as the main
+deep learning approach and compares its performance with two
+alternative methods: Isolation Forest and a prediction-based
+multilayer perceptron (MLP). The objective is to examine how
+effectively these approaches distinguish normal from abnormal
+heartbeats and to assess their performance under different
+experimental conditions.
+
+
+\subsection{Problem Definition}
+We study the detection of abnormal heartbeats in ECG signals as an anomaly
+detection problem. The input is one heartbeat of 250 samples from lead MLII,
+and the output is an anomaly score and a decision: normal or abnormal. The
+models learn from normal beats only and are evaluated on patients who were not
+used for training. This setting is difficult because heartbeats differ between
+patients, abnormal beats are diverse and they form only about 10\% of the data.
+
+\subsection{Research Objectives and Questions}
+The objective is to build and compare three detectors trained on normal beats,
+and to make them usable through a web application. We address three questions:
+\begin{enumerate}
+    \item Which detector best finds abnormal beats in unseen patients?
+    \item Can a classical baseline match or exceed a neural network?
+    \item Can the system show which part of a beat triggered an alarm?
+\end{enumerate}
+
+\subsection{Contributions}
+This project provides:
+\begin{itemize}
+    \item a patient-wise data preparation pipeline for the MIT-BIH Arrhythmia
+    Database;
+    \item a comparison of a convolutional autoencoder, an Isolation Forest and a
+    prediction-based MLP under the same split;
+    \item a supplementary heartbeat-level comparison with a simple Z-score baseline;
+    \item an analysis of the effect of a bottleneck in the autoencoder;
+    \item threshold, event-based, drift and per-patient error analyses;
+    \item a public web application with demonstration files.
+\end{itemize}
+These are contributions of a course project; we do not propose a new detection
+method.
+
+\subsection{Report Organization}
+Section 2 reviews related work. Section 3 describes the data and Section 4 the
+methods. Section 5 presents the experimental protocol and Section 6 the
+results. Section 7 describes the application. Section 8 discusses the findings
+and limitations, and Section 9 concludes the report.
+
+
+
+\section{Related Work}
+
+\subsection{ECG Anomaly Detection}
+
+Anomaly in ECG heartbeats has been studied a lot by researchers using different methods from feature-based classification to more complex deep learning models.
+
+Annam et al. (2020) mentioned that the observation of ECG recording over a period of time is necessary to detect the abnormalities in their signals. The common method used by cardiologists is classifying heartbeats manually, but this method is not only time consuming but also cumbersome. The paper reviewed different researchers' approaches to find new and easier ways for classification approaches being time series-based or feature-based, shape-based or structure-based. For training, intra-patient classification was compared to inter-patient classification schemes. Another comparison is between AAMI and non-AAMI classification. Among the studies reviewed in this paper, it was found that machine learning approaches for ECG classification are also common, by using many features that evaluate different classical models \cite{annam2020}.
+
+Some studies used different ECG characteristics, such as in the article by de Chazal et al. (2004), where they relied on the ECG signals' morphology, heartbeat intervals and RR intervals, adopting a statistical classifier model using supervised learning. This work highlighted the importance of splitting patients-wise: a training set and a test set that helped in evaluating the model's results \cite{deChazal2004}.
+
+In other research, complex deep learning models were used to investigate the morphology of the ECG signal. Kachuee et al. (2018), for example, focused on the classification of heartbeats, with the purpose of representing the signal in a transferable way between tasks using deep neural network models such as CNNs \cite{kachuee2018}.
+
+
+\subsection{Reconstruction-Based Methods}
+
+Reconstruction-based anomaly detection is where a model learns the shape of the normal observations and recreates them. If the recreated version has an unusual shape, the model produces a high reconstruction error and classifies it as an anomaly.
+
+Shan et al. (2022) proposed an adversarial autoencoder and TCN to extract the features of ECG for the detection of abnormal signals. The framework was evaluated on 2 datasets: MIT-BIH and CMUH. The training set consisted of normal ECG data only while the testing set included both normal and abnormal data. Unlike the usual autoencoder training methods, this one consisted of 3 parts that included an autoencoder, a discriminator and an outlier detector. For this work, they split the signals into single heartbeats that were normalized for network training. In their framework, the autoencoder generates similar ECG signals to the input ones by minimizing reconstruction error. The discriminator then uses the output of the autoencoder + the original data as inputs, it was then trained to distinguish between reconstructed and original signals. Finally, the combination of reconstruction errors and
+discriminant scores is
+used to evaluate normal ECG. The framework suggested in this study was able to efficiently detect anomalies in the signals\cite{shan2022}.
+
+Alamr and Artoli (2023) took a Transformer-based approach where this work relied on an attention mechanism that learns the relationships within the ECG signals. The reconstruction errors measure the difference between the original heartbeats and the ones the model reconstructed \cite{alamr2023}.
+
+Apart from the ECG study, Audibert et al. (2020) proposed an anomaly detection method for multivariate time series (USAD) based on adversarially trained autoencoders, where it consists of 2 autoencoders that share the same encoder but have separate decoders. This method allows the isolation of anomalies while providing a fast training of the autoencoders. The autoencoder-based anomaly detection considers the reconstruction error as the anomaly score. The USAD combines the errors obtained from the 1st autoencoder’s reconstruction of the input with the error obtained from passing the 1st reconstruction through the 2nd autoencoder. In this approach, the proposed USAD method consists of 2 phases of adversarial training framework. This aims to overcome the autoencoder's intrinsic limitations by training a model that can identify the non-existence of an anomaly in the input data, thus performing a good reconstruction. In the 2 phases of training, the first one is the AEs training where the objective is to reproduce the input. For the second phase, adversarial training of the 2nd AE to distinguish the real data from the output data of the 1st AE, and reconstruct the input data. The 1st AE is trained to fool the 2nd AE \cite{audibert2020}. 
+
+\subsection{Classical Anomaly Detection}
+
+Liu, Ting and Zhou (2008)  proposed a method that isolates anomalies instead of profiling normal instances, this method is Isolation Forest or also called iForest. It takes advantage of anomalies being few and different which makes them easier to identify. It only contains 2 main parameters: number of trees and the size of sub-sampling. iForest requires no distance or density to detect anomalies. The idea is that anomalies are more susceptible to isolation under random partitioning. Anomaly detection using iForest consists of 2 stages; training stage builds isolation trees using sub samples of the training set, then in the testing stage, the test instances pass through isolation trees to obtain an anomaly score for each instance. This work involves a comparison between iForest and other models such as ORCA, LOF and random forest, and it is found that it’s faster and more efficient when dealing with large datasets. The experiments in this research showed that iForest is able to achieve a high detection performance for high dimensional datasets.  In the absence of anomalies in the training set, Isolation Forest was still able to perform well \cite{liu2008}.
+
+
+\subsection{Prediction-Based Methods}
+
+One among the anomaly detection methods is using prediction models that consist of predicting future observations based on observations they have already seen.
+
+Chauhan and Vig (2015)  took a predictive approach using Deep LSTM neural networks to detect anomalous behavior. Their method requires little to no data preprocessing, works directly on raw signals and doesn’t require prior knowledge of abnormalities. The data set used is the MIT-BIH Arrhythmia database, it was then divided into 4 sets:non-anomalous training set, non-anomalous validation set, mixture of both anomalous and normal validation set and a mixture of anomalous and non-anomalous testing set. For training, a stacked LSTM based RNN is trained to  predict on non-anomalous training set, using the non-anomalous validation set for early stopping. The prediction error vectors from the normal validation set are then fit to a Multivariate Gaussian. To predict on the mixture of both anomalous and non anomalous validation set, they used the trained LSTM. For the threshold that discriminates between anomalous and normal values was calculated by maximizing the F-score, it was then applied on the mixed test set. This study also shows that these networks become fast once trained well, and they don’t require knowledge of abnormalities. It is proposed that it can also be beneficial for different thresholds computation for each window of time \cite{chauhanVig2015}.
+
+\subsection{Summary of Related Studies}
+
+After viewing all these different researches, we can see that ECG signal anomaly detection is approached using different methods including classification, reconstruction or prediction. Each one has its own advantages and limitations.
+
+In this project, we use different approaches, including a convolutional autoencoder as a reconstruction-based method, Isolation Forest as a classical unsupervised anomaly detection method, and finally a prediction-based MLP. The choice of different approaches gives us the ability to compare each one of them for the detection of anomalies in ECG heartbeat signals.
+
+
+
+
+% Data section. Preamble: \usepackage{graphicx,booktabs,amsmath,amssymb,float,tabularx,url}
+\section{Data}
+This section documents the source, size, preprocessing, splits, statistics and biases of the data. It follows the order in which the data were processed. All steps are in the notebook \path{notebooks/data_preparation.ipynb}.
+
+\subsection{Dataset Description}
+\subsubsection{Source and licence}
+We use the MIT-BIH Arrhythmia Database \cite{moody2001}, version 1.0.0, published on PhysioNet \cite{goldberger2000} at \url{https://physionet.org/content/mitdb/1.0.0/}. Its files are released under the Open Data Commons Attribution License v1.0. It is public, so no private or confidential data were collected for this project.
+
+\subsubsection{Collection procedure}
+The database contains 48 recordings of about 30 minutes each, from 47 subjects: 25 men aged 32 to 89 and 22 women aged 23 to 89. They were taken from about 4\,000 long-term ambulatory (Holter) recordings collected at Boston's Beth Israel Hospital between 1975 and 1979, from inpatients (about 60\%) and outpatients. Of the 48 recordings, 23 were chosen at random and 25 were selected to include rare but clinically important events. Each signal was sampled at 360\,Hz with 11-bit resolution over a 10\,mV range. Cardiologists annotated the recordings independently and resolved their disagreements, giving a position and a type for each beat.
+
+\subsubsection{Why this dataset}
+First since the ECG anomaly detection is what we chose as a topic, any other dataset was either not suitable for the anomaly detection, too big and would cause a complicated/ time consuming modeling, or is just a Kaggle dataset that was a modified/processed chunk of this same dataset and is missing some crucial information such as the record of each beat that allows us to split by patient. That's why we ended up taking the source dataset directly which is the MIT-BIH dataset. It suits anomaly detection on time series for three reasons: every beat is labeled, so detectors can be evaluated; most beats are normal, so a model can learn what normal looks like; and each recording is linked to a subject, so the data can be split by patient.
+
+\subsubsection{First exploration}
+The files were downloaded with the \texttt{wfdb} Python package. Record 100 was examined first. It holds 650\,000 samples on two channels, MLII and V5, and 2\,274 annotations: 2\,239 normal beats (N), 33 atrial premature beats (A), one premature ventricular contraction (V) and one rhythm marker (+). There were no missing values and no duplicated annotations. Figure~\ref{fig:signal} shows the start of the recording: the tall, regularly spaced spikes are the R peaks, each marking one heartbeat.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/signal_record100.png}
+\caption{First 2\,000 samples (about 5.6\,s) of record 100, lead MLII, in millivolts.}
+\label{fig:signal}
+\end{figure}
+
+\subsection{Data Selection and Preprocessing}
+\subsubsection{Excluded records}
+Records 102, 104, 107 and 217 include paced beats, produced with the help of a pacemaker. Their shape differs from natural beats for a reason unrelated to the task, so they were excluded. This leaves 44 records.
+
+\subsubsection{Lead selection}
+Only one lead, MLII (modified lead II), was used. It was selected by its name and not by its column position, because the channel order is not the same in every record. All 44 remaining records contain it. Each beat is therefore a univariate time series.
+
+\subsubsection{Patient identifiers}
+Records 201 and 202 come from the same man. They were given a single identifier, so that his beats can never appear in two different sets. The 44 records therefore correspond to 43 patients.
+
+\subsubsection{Annotation cleaning}
+The annotation files also mark events that are not heartbeats, such as rhythm changes. Only the symbols listed in Table~\ref{tab:labels} were kept.
+
+\subsection{Heartbeat Extraction and Labeling}
+\subsubsection{Segmentation}
+For each kept annotation at sample $p$, we extracted the window
+\begin{equation}
+x = \big(s_{p-100},\, s_{p-99},\, \dots,\, s_{p+149}\big) \in \mathbb{R}^{250},
+\end{equation}
+where $s$ is the MLII signal. This is 100 samples (0.28\,s) before the annotated point and 150 samples (0.42\,s) from it onwards, about 0.69\,s in total. The longer part after the peak covers the slower recovery wave of the beat. Windows extending beyond the start or end of a recording were discarded.
+
+\subsubsection{Labels}
+The annotations were grouped into two classes (Table~\ref{tab:labels}). The annotation symbols were mapped to two project-specific classes using the AAMI beat categories as a reference. Symbols N, L, R, e and j form the normal class, while A, a, J, S, V, E and F form the abnormal class. This is a binary grouping for this experiment, not a clinical definition of a healthy heartbeat.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{llX}
+\toprule
+Class & Symbol & Meaning \\
+\midrule
+Normal (0) & N & Normal beat \\
+ & L, R & Left and right bundle branch block beats \\
+ & e, j & Atrial and nodal (junctional) escape beats \\
+\midrule
+Abnormal (1) & A, a & Atrial premature beat, normal and aberrated \\
+ & J, S & Nodal and supraventricular premature beats \\
+ & V, E & Premature ventricular contraction, ventricular escape beat \\
+ & F & Fusion of a ventricular and a normal beat \\
+\bottomrule
+\end{tabularx}
+\caption{Annotation symbols kept and their class.}
+\label{tab:labels}
+\end{table}
+
+Unclassifiable beats (Q) were left out. ``Normal'' is a label of this project: it includes bundle branch block beats and does not mean that the heart is healthy. The extraction produced 100\,677 beats, of which 90\,086 are normal and 10\,591 abnormal (10.52\%).
+
+\subsubsection{Normalization}
+Each beat was normalized using only its own mean $\mu_x$ and standard deviation $\sigma_x$:
+\begin{equation}
+\tilde{x}_t = \frac{x_t-\mu_x}{\sigma_x+10^{-8}}, \qquad t=1,\dots,250.
+\end{equation}
+Every beat then has mean 0 and standard deviation 1, which removes differences of baseline level and scale between recordings. The constant $10^{-8}$ prevents division by zero. Since no statistic is shared between beats, nothing from the validation or test sets can influence training.
+
+\subsubsection{Examples}
+Figure~\ref{fig:pair} compares one normal and one abnormal beat, and Figure~\ref{fig:multi} shows five of each. These are the first beats of each class in the training set, from record 100, so they illustrate one patient only. The main peak is at sample 100 in all of them. The abnormal examples look very similar to the normal ones, with visible differences mainly before the peak. An atrial premature beat, the most common abnormal type in this record, is defined largely by arriving early, and this timing is not visible inside a single window.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/normal_vs_abnormal.png}
+\caption{One normal and one abnormal training beat after normalisation.}
+\label{fig:pair}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/multiple_beats.png}
+\caption{Five normal (top) and five abnormal (bottom) training beats.}
+\label{fig:multi}
+\end{figure}
+
+Figure~\ref{fig:hist} shows all normalized sample values of the training set. Both classes peak slightly below zero, which corresponds to the flat parts of the signal, and have a tail of high values from the peaks. The two distributions overlap strongly, so amplitude values alone do not separate the classes and the shape of the beat matters. The bars are counts, so their heights mainly reflect the much larger number of normal beats.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/amplitude_distribution.png}
+\caption{Distribution of normalized sample values in the training set.}
+\label{fig:hist}
+\end{figure}
+
+\subsection{Data Splitting}
+\subsubsection{Why split by patient}
+Beats from one person resemble each other. If they were shared between training and test, a model could be rewarded for recognizing the person rather than for detecting anomalies on someone new. Each patient therefore belongs to exactly one set.
+
+\subsubsection{Procedure}
+\texttt{StratifiedGroupKFold} (6 folds, random state 42) produced patient-disjoint folds with similar class proportions. All 30 ordered choices of one validation fold and one test fold were compared, the other four folds forming the training set. We kept the choice closest to a 4:1:1 ratio of beats and patients and to the overall abnormal rate. This used the class counts only, before any model was trained. The resulting patient lists are fixed in the code, so that the same patients are assigned to each set on any computer. No patient appears in two sets.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+Set & Record numbers \\
+\midrule
+Train (29) & 100, 106, 108, 109, 111, 112, 113, 115, 116, 117, 118, 121, 122, 123, 124, 200, 201 and 202, 205, 207, 208, 210, 212, 213, 215, 220, 228, 231, 232, 234 \\
+Validation (7) & 103, 105, 114, 209, 222, 223, 233 \\
+Test (7) & 101, 119, 203, 214, 219, 221, 230 \\
+\bottomrule
+\end{tabularx}
+\caption{Patients in each set (patient count in brackets).}
+\end{table}
+The training set contains 30 recordings but 29 distinct patients because records 201 and 202 belong to the same individual.
+
+\subsubsection{Role of each set}
+The detectors are trained on the 60\,195 \emph{normal} training beats only. The 6\,868 abnormal training beats are not used for fitting. The validation set is used to choose settings and alarm thresholds, and the test set to measure final performance.
+
+\subsection{Dataset Statistics and Limitations}
+\subsubsection{Statistics}
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrrrr}
+\toprule
+Set & Patients & Beats & Normal & Abnormal & Abnormal (\%) \\
+\midrule
+Train & 29 & 67\,063 & 60\,195 & 6\,868 & 10.24 \\
+Validation & 7 & 17\,696 & 15\,593 & 2\,103 & 11.88 \\
+Test & 7 & 15\,918 & 14\,298 & 1\,620 & 10.18 \\
+\midrule
+Total & 43 & 100\,677 & 90\,086 & 10\,591 & 10.52 \\
+\bottomrule
+\end{tabular}
+\caption{Composition of the three sets.}
+\label{tab:stats}
+\end{table}
+
+The classes are strongly imbalanced (Figure~\ref{fig:classes}). A detector that calls every test beat normal would be right about 89.8\% of the time while detecting nothing, so accuracy alone is not a useful measure.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/class_distribution.png}
+\caption{Number of normal and abnormal beats in each set.}
+\label{fig:classes}
+\end{figure}
+
+\subsubsection{Quality checks}
+The three final sets contain no missing values, no infinite values and no duplicated beats within a set.
+
+\subsubsection{Biases and limitations}
+\begin{itemize}
+\item \textbf{Selected cases.} 25 of the original recordings were chosen for rare events, so the share of abnormal beats does not reflect the general population.
+\item \textbf{One source.} All data come from one hospital and were recorded in the 1970s; other devices and populations may differ.
+\item \textbf{Uneven patients.} Some patients have no abnormal beats (records 115 and 122), while others have hundreds. Test record 119 alone holds 444 of the 1\,620 abnormal test beats (27\%).
+\item \textbf{Small test group.} With 7 test patients, results may change noticeably with another choice of patients.
+\item \textbf{Lost information.} One lead is used, normalization removes amplitude differences between beats, and the time between beats is not kept.
+\item \textbf{Window content.} When the heart beats fast, a window can include part of a neighboring beat.
+\item \textbf{Known positions.} Segmentation relies on expert annotations; a real system would first have to detect each beat.
+\end{itemize}
+
+\subsubsection{Data sheet summary}
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+Item & Description \\
+\midrule
+Name & MIT-BIH Arrhythmia Database 1.0.0 \\
+Licence & Open Data Commons Attribution v1.0 \\
+Content used & Lead MLII, 44 records, 43 patients, 360\,Hz \\
+Unit of data & One beat of 250 samples with a binary label \\
+Preprocessing & Exclusion of paced records, segmentation, per-beat z-score \\
+Split & By patient: 29 / 7 / 7 \\
+Intended use & Educational study of anomaly detection \\
+Not suitable for & Medical diagnosis or clinical decisions \\
+\bottomrule
+\end{tabularx}
+\caption{Short data sheet.}
+\end{table}
+
+
+
+\section{Methods}
+
+\subsection{Overall Methodology}
+
+Three anomaly detection approaches were implemented and compared: a
+convolutional autoencoder, an Isolation Forest~\cite{liu2008} and a
+prediction-based multilayer perceptron (MLP). All three take as input the
+normalized heartbeats of 250 samples described in the Data section.
+
+All three follow a normal-only training strategy: they are fitted on the
+60\,195 normal heartbeats of the training set. Each then assigns an anomaly
+score to an unseen heartbeat, where a higher score means that the beat is less
+consistent with what was learned. A beat is flagged as abnormal when its score
+exceeds a threshold determined using the normal validation scores.
+
+The three methods detect unusual patterns in different ways:
+\begin{itemize}
+    \item The convolutional autoencoder learns to reconstruct normal ECG
+    waveforms, and scores a beat by its reconstruction error.
+    \item The Isolation Forest scores a beat higher when it is easier to
+    isolate from the rest of the data using random splits.
+    \item The prediction-based MLP learns to predict the last 50 samples of a
+    heartbeat from the first 200, and scores a beat by its prediction error.
+\end{itemize}
+
+This allows a comparison of reconstruction-based, classical and
+prediction-based anomaly detection under the same patient-wise data split.
+A simple Z-score rule is also included as an additional baseline at beat level
+(Section 4.5).
+
+
+\subsection{Convolutional Autoencoder}
+
+\subsubsection{Principle}
+
+An autoencoder is a neural network trained to reconstruct its input.
+It consists of two main components: an encoder and a decoder. The encoder
+transforms the input into a compact representation, while the decoder
+uses this representation to reconstruct the original signal.
+
+In this project, the autoencoder is trained only on normal ECG
+heartbeats. The underlying assumption is that after learning the patterns
+of normal heartbeats, the model should reconstruct similar signals more
+accurately than unusual ones.
+
+The difference between an input heartbeat and its reconstruction is
+measured using a reconstruction error. A larger error indicates that the
+model has greater difficulty reproducing the heartbeat, making it a
+potential anomaly.
+The reconstruction process is optimized by minimizing the following loss function, as presented in the Course 7 - Autoencoders and Unsupervised Representation Learning:
+
+\[
+L(\theta,\phi)=\frac{1}{n}\sum_{i=1}^{n}
+\left\|x_i-g_\phi(f_\theta(x_i))\right\|_2^2
+\]
+
+Where: 
+\begin{itemize}
+    \item $x_i$: the input heartbeat.
+    \item $f_\theta$: the encoder, with parameters $\theta$.
+    \item $g_\phi$: the decoder, with parameters $\phi$.
+    \item $g_\phi(f_\theta(x_i))$: the reconstructed heartbeat.
+    \item $n$: the number of training observations.
+\end{itemize}
+
+
+In the framework of Course 7 (Autoencoders and Unsupervised Representation
+Learning)~\cite{asri2026}, this follows the \textbf{manifold hypothesis} and \textbf{one-class anomaly detection} (Proposition~4.1): assuming normal heartbeats lie near a low-dimensional manifold in $\mathbb{R}^{250}$, an autoencoder trained exclusively on normal beats with squared reconstruction error learns to map inputs onto that manifold, so observations far from it incur higher reconstruction errors.
+
+Figure~\ref{fig:ae_principle} illustrates the general principle.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\linewidth]{figures/Autoencoder_schema.png}
+\caption{General principle of an autoencoder. Image: Michela Massi,
+Wikimedia Commons, CC BY-SA 4.0.}
+\label{fig:ae_principle}
+\end{figure}
+
+\subsubsection{Model Development: With and Without a Bottleneck}
+
+The autoencoder was developed in two versions, implemented in
+\path{notebooks/autoencoder_v1_no_bottleneck.ipynb} and
+\path{notebooks/autoencoder_model.ipynb}.
+
+Both versions score a heartbeat using the mean squared error
+between the input and its reconstruction, defined formally
+in the Training Objective subsection. The evaluation metrics
+are described in the Experimental Protocol section.
+
+The first version used convolutional and transposed convolutional
+layers without an explicit fully connected bottleneck. It
+contained 15\,617 trainable parameters. Its innermost feature
+representation had dimensions $64 \times 32$, corresponding
+to 2\,048 values, compared with the 250 samples in the input.
+Thus, although the convolutional layers reduced the temporal
+length, the resulting representation was not a compact latent
+code. The network was not explicitly constrained to compress
+the heartbeat into a small number of values.
+This behavior directly illustrates the \textbf{identity-solution trap} described in Course~7 (Section~3): when the internal representation is wider than the input ($k > d$), the network can approximate the identity map and reconstruct even abnormal signals accurately, so low reconstruction error alone does not imply a useful representation. Adding the 16-dimensional \textbf{undercomplete bottleneck} ($k = 16 \ll 250$) removes this shortcut and forces the network to learn a compact structure of normal heartbeats.
+
+Figure~\ref{fig:ae_versions} compares the two architectures.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/arch_ae_no_bottleneck.png}
+
+\medskip
+\includegraphics[width=\linewidth]{figures/arch_ae_bottleneck.png}
+\caption{The first autoencoder, without a bottleneck (top), and the final one,
+with a 16-value bottleneck (bottom). Box heights are schematic.}
+\label{fig:ae_versions}
+\end{figure}
+
+The initial evaluation revealed that the model reconstructed
+abnormal heartbeats with errors that were sometimes even lower
+than those of normal beats. On the validation set, the median
+reconstruction error was $5.7 \times 10^{-5}$ for abnormal
+beats and $8.4 \times 10^{-5}$ for normal beats. Consequently,
+the original anomaly score, for which higher errors indicate
+more anomalous heartbeats, produced a validation ROC-AUC of
+0.361, below 0.5.
+
+An exploratory experiment reversed the score direction, treating
+lower reconstruction errors as indications of anomalies. This
+produced a validation ROC-AUC of 0.639, a test ROC-AUC of
+approximately 0.816 and a test F1-score of 0.434. However,
+this approach was not retained. Treating well-reconstructed
+heartbeats as anomalies contradicts the intended interpretation
+of a reconstruction-based anomaly detector and does not address
+the underlying scoring problem.
+
+The second version introduced a fully connected
+bottleneck containing 16 values, together with a corresponding
+fully connected layer at the beginning of the decoder. The
+revised architecture contained 83\,217 trainable parameters.
+A fixed random seed was also introduced to improve
+reproducibility. With this version, the median validation
+reconstruction error was higher for abnormal beats
+($0.0262$) than for normal beats ($0.0075$), following
+the intended anomaly-scoring direction.
+
+Table~\ref{tab:ae_comparison} compares the two implementations
+using the original scoring rule, where a higher reconstruction
+error indicates a more anomalous heartbeat.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcc}
+\toprule
+Metric & Without bottleneck & With bottleneck \\
+\midrule
+Trainable parameters & 15\,617 & 83\,217 \\
+Validation ROC-AUC & 0.361 & 0.772 \\
+Test ROC-AUC & 0.184 & 0.908 \\
+Test precision & 0.050 & 0.287 \\
+Test recall & 0.004 & 0.149 \\
+Test F1-score & 0.008 & 0.196 \\
+\bottomrule
+\end{tabular}
+\caption{Comparison of the two autoencoder implementations.
+For each version, the classification threshold was selected
+as the 95th percentile of its normal validation reconstruction
+errors.}
+\label{tab:ae_comparison}
+\end{table}
+
+The version containing the bottleneck was selected as the
+final convolutional autoencoder. It was used in the subsequent
+model comparisons and in the application. Its architecture
+and training objective are described in the following
+subsections.
+
+Although the reversed-score experiment of the first version
+achieved a higher test F1-score (0.434), it relied on the
+opposite scoring convention and was therefore not considered
+a suitable final detector. The bottleneck version was selected
+because its reconstruction errors followed the intended
+anomaly-scoring direction. Furthermore, the introduction of
+the fixed random seed means that the comparison reflects
+the overall revised implementation rather than the isolated
+effect of the bottleneck alone.
+
+Finally, the test results of the first version had already
+been examined before the second version was developed.
+Therefore, the test set was not completely untouched during
+model development, and the final test results should be
+interpreted with this limitation in mind.
+
+\subsubsection{Network Architecture}
+
+A one-dimensional convolutional autoencoder (Conv1D autoencoder) was
+implemented to process ECG heartbeats as time series. Each input consists
+of 250 samples and one channel.
+
+The network is composed of an encoder, a bottleneck and a decoder.
+The encoder contains three successive convolutional layers with
+16, 32 and 64 feature channels. These layers progressively reduce
+the temporal length of the input while extracting complex features increasingly.
+
+The resulting feature representation has 64 channels and a length
+of 32. It is flattened and passed through a fully connected layer
+that compresses it into a bottleneck of 16 values.
+
+The bottleneck is the smallest representation in the network.
+It forces the model to encode the information needed for reconstruction
+in a compact form, rather than simply copying the original input.
+
+The decoder performs the reverse operation. It first expands the
+16-value representation through a fully connected layer and reshapes
+the result into 64 feature channels of length 32. Three transposed
+convolutional layers then progressively reconstruct the original
+heartbeat, restoring its length to 250 samples.
+Following the convolutional autoencoder design in Course~7 (Section~5), dense layers are replaced by strided convolutions in the encoder to downsample the signal and transposed convolutions in the decoder to upsample it back to the original length, preserving local temporal structure with far fewer parameters than an equivalent fully connected network.
+
+All convolutional and transposed convolutional layers use a kernel
+size of 3, a stride of 2 and a padding of 1. The final transposed
+convolution uses an output padding of 1 to recover the original
+length of 250 samples. ReLU activation functions follow the
+intermediate layers, while the bottleneck and output layers have
+no activation function.
+
+Table~\ref{tab:ae} summarizes the dimensions at each stage of
+the final architecture.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lc}
+\toprule
+Stage & Output size (channels $\times$ length) \\
+\midrule
+Input & $1 \times 250$ \\
+Convolution 1 & $16 \times 125$ \\
+Convolution 2 & $32 \times 63$ \\
+Convolution 3 & $64 \times 32$ \\
+Bottleneck & $16$ values \\
+Fully connected and reshape & $64 \times 32$ \\
+Transposed convolution 1 & $32 \times 63$ \\
+Transposed convolution 2 & $16 \times 125$ \\
+Transposed convolution 3 (output) & $1 \times 250$ \\
+\bottomrule
+\end{tabular}
+\caption{Architecture of the final convolutional autoencoder.}
+\label{tab:ae}
+\end{table}
+
+The final architecture contains 83\,217 trainable parameters.
+
+\subsubsection{Training Objective}
+
+The autoencoder is trained to minimize the mean squared error (MSE)
+between each normal input heartbeat and its reconstruction. For an
+input heartbeat $x$ and its reconstructed version $\hat{x}$,
+the reconstruction error is defined as:
+
+\begin{equation}
+E_{\mathrm{AE}}(x) =
+\frac{1}{250}
+\sum_{t=1}^{250}
+(x_t-\hat{x}_t)^2.
+\end{equation}
+
+The mean squared error (MSE) was selected because the targets
+are continuous ECG signal values. Squaring the differences
+penalizes large prediction errors more strongly than small
+ones. Moreover, MSE is differentiable, making it suitable
+for gradient-based optimization. The same loss function was
+used for the prediction-based MLP.
+This corresponds directly to the standard autoencoder reconstruction objective in Course~7 (Definition~1.2), $\mathcal{L}(\theta,\varphi) = \frac{1}{n}\sum_{i=1}^{n}\|x_i - g_\varphi(f_\theta(x_i))\|^2$, where the input itself serves as the target and no class labels are used during training.
+Other loss functions
+were not compared in this study.
+
+During training, this error is minimized using only normal training
+heartbeats. During evaluation, the same reconstruction procedure is
+applied to both normal and abnormal heartbeats.
+
+The resulting reconstruction error is used as the anomaly score.
+Higher values indicate greater reconstruction difficulty and
+therefore a potentially anomalous heartbeat.
+
+\subsection{Isolation Forest}
+
+\subsubsection{Motivation and Choice of Baseline}
+A neural network is more complex than many classical methods, but complexity
+alone does not guarantee better detection. This motivates the inclusion of a classical machine-learning
+baseline to investigate whether a less complex approach can
+achieve competitive anomaly-detection performance compared
+with neural networks. Answering this requires a
+baseline trained and evaluated under the same conditions as the neural models.
+
+Several classical methods could have been used. A One-Class SVM learns a
+boundary around normal data, but its kernel version becomes costly with tens of
+thousands of training samples. Principal Component Analysis (PCA) can score a
+beat by its reconstruction error, but it only captures linear structure. A
+Z-score rule based on the distance from the average normal beat is very simple,
+but assumes that normal beats vary around a single typical shape.
+
+While Course~7 uses linear PCA as the primary baseline for autoencoders (showing that a linear autoencoder recovers the PCA subspace, Theorem~2.2), Isolation Forest was chosen here instead to compare against a non-reconstruction, tree-based isolation method.
+
+We chose Isolation Forest because it scales well to our 60\,195 normal training
+beats, needs no assumption about the distribution of the data, accepts the 250
+samples of a beat directly as features and requires little tuning. It also
+works on a principle entirely different from reconstruction and prediction,
+which makes the comparison more informative. A Z-score rule was later added as a simple baseline (Section 4.5). The
+One-Class SVM and PCA were not tested, so we do not claim that Isolation Forest
+is the best classical choice.
+
+\subsubsection{Principle}
+Isolation Forest is an unsupervised machine-learning algorithm designed for
+anomaly detection. Unlike the autoencoder, which learns to reconstruct normal
+observations, Isolation Forest identifies anomalies by measuring how easily
+observations can be isolated from the rest of the data.
+
+The algorithm is based on the observation that anomalies are generally fewer
+than, and different from, ordinary observations. Consequently, they tend to be
+isolated more quickly through random partitioning.
+
+Isolation Forest constructs an ensemble of random isolation trees. In each
+tree, a feature is selected randomly and a split value is chosen randomly within
+the range of that feature. This process is repeated recursively until
+observations are isolated or a stopping condition is reached. Observations that
+require fewer splits are considered more anomalous. The final anomaly score
+combines the information from all the trees~\cite{liu2008}.
+
+Figure~\ref{fig:arch_if} shows why anomalies are easier to isolate.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.48\linewidth]{figures/Isolating_a_Non-Anomalous_Point.png}\hfill
+\includegraphics[width=0.48\linewidth]{figures/Isolating_an_Anomalous_Point.png}
+\caption{Isolating a normal point (left) needs more random splits than
+isolating an anomaly (right). Images: Sal Borrelli, Wikimedia Commons, CC BY-SA 4.0.}
+\label{fig:arch_if}
+\end{figure}
+
+\subsubsection{Model Implementation}
+Each heartbeat is represented by its 250 normalized sample values, which are
+provided to Isolation Forest as input features. Unlike the convolutional
+autoencoder, the algorithm does not use convolutional layers or explicitly
+model the temporal structure of the ECG signal.
+
+The model follows the same normal-only training strategy as the autoencoder. It
+is fitted exclusively on the 60\,195 normal heartbeats of the training set.
+
+The implementation uses 200 isolation trees (\texttt{n\_estimators=200}), with
+\texttt{contamination='auto'} and \texttt{random\_state=42}. Each tree is built
+from a random subsample of at most 256 training heartbeats, the default
+setting. The fixed random state makes the training reproducible.
+
+After fitting, each heartbeat receives an anomaly score equal to the negative
+of the model's \texttt{decision\_function} output. The sign is inverted because
+the original function gives higher values to more normal observations, whereas
+in this project higher scores indicate more anomalous ones. The threshold
+selection is described in the Anomaly Scoring and Threshold Selection
+subsection.
+
+\subsection{Prediction-Based MLP}
+
+\subsubsection{Motivation and Choice of Model}
+
+In addition to reconstruction-based anomaly detection, we
+investigated a prediction-based approach. The objective was
+to examine whether abnormal heartbeats could be identified
+by measuring how difficult their waveform is to predict,
+rather than how difficult it is to reconstruct.
+
+Several alternatives could have been considered. A linear
+autoregressive model could predict future samples from
+previous ones, but it would be limited to linear relationships.
+A convolutional neural network (CNN) could learn local
+waveform patterns through convolutional filters, while
+recurrent architectures such as Long Short-Term Memory
+(LSTM) and Gated Recurrent Unit (GRU) networks could model
+sequential dependencies explicitly. However, these
+architectures introduce additional complexity and
+architectural choices.
+
+A fully connected multilayer perceptron (MLP) was selected
+as a relatively simple prediction model. It can learn
+nonlinear relationships between the input and target
+portions of a heartbeat while keeping the architecture
+straightforward. It also provides a different learning
+objective from the autoencoder: predicting a missing
+portion of the signal instead of reconstructing the
+entire input.
+
+A supervised classifier was another possible approach,
+but it would require training directly on normal and
+abnormal labels. This would not follow the normal-only
+training strategy adopted for the anomaly detectors
+in this project.
+
+\subsubsection{Principle}
+
+A multilayer perceptron is a feedforward neural network
+composed of fully connected layers. Information passes
+from the input layer through one or more hidden layers
+to produce an output. Nonlinear activation functions
+allow the network to learn complex relationships between
+input and output values.
+
+In this project, the MLP is used for next-segment
+prediction within each heartbeat. Each heartbeat contains
+250 samples and is divided into two consecutive portions:
+the first 200 samples form the input, while the remaining
+50 samples constitute the prediction target.
+
+The network learns this relationship using only normal
+training heartbeats. During evaluation, it predicts the
+last 50 samples of both normal and abnormal heartbeats.
+The difference between the predicted and actual values
+is measured using the mean squared error. A larger
+prediction error indicates that the observed heartbeat
+was more difficult for the model to predict and may
+therefore represent an anomaly.
+
+\subsubsection{Network Architecture}
+
+The prediction model consists of three fully connected
+linear layers. The input layer receives 200 values,
+followed by two hidden layers containing 128 and
+64 neurons, respectively. The output layer contains
+50 neurons, corresponding to the predicted samples.
+
+ReLU activation functions are applied after the two
+hidden layers, while the output layer uses no activation
+function. This allows the network to predict continuous
+sample values without restricting the output to a
+positive range.
+
+The architecture can be summarized as:
+
+\[
+200 \longrightarrow 128 \longrightarrow 64
+\longrightarrow 50.
+\]
+
+The network is trained exclusively on the 60\,195
+normal training heartbeats, it has 37\,234 trainable parameters. 
+
+Figure~\ref{fig:arch_mlp} shows the structure of a fully connected network.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.4\linewidth]{figures/neural-network.jpg}
+\caption{General structure of a fully connected network, not the exact layer
+sizes used here. Image: Glosser.ca, Wikimedia Commons, CC BY-SA 3.0.}
+\label{fig:arch_mlp}
+\end{figure}
+
+\subsubsection{Training Objective}
+
+The model is trained to minimize the mean squared
+prediction error between the actual and predicted
+last 50 samples. For a heartbeat $x$ and its predicted
+segment $\hat{x}$, the prediction error is defined as:
+
+\begin{equation}
+E_{\mathrm{MLP}}(x) =
+\frac{1}{50}
+\sum_{t=201}^{250}
+(x_t-\hat{x}_t)^2.
+\end{equation}
+
+The MSE loss was used for the same reasons described in
+the convolutional autoencoder training objective.
+
+The training objective is to minimize this error
+over normal training heartbeats. The optimization
+uses the Adam optimizer with a learning rate of
+0.001, a batch size of 128 and 20 training epochs.
+
+During evaluation, the prediction error is used
+as the anomaly score. Higher values indicate
+greater prediction difficulty and therefore a
+potentially anomalous heartbeat.
+No random seed was fixed for this model, so retraining may give slightly
+different results. The weights obtained after the last epoch were kept.
+
+\subsection{Z-score Baseline}
+As a simple baseline, we compute the mean $\mu_t$ and standard deviation
+$\sigma_t$ of each sample position $t$ over the normal training beats. The
+anomaly score of a beat is its average absolute deviation from them:
+\begin{equation}
+S_{\mathrm{Z}}(x) = \frac{1}{250}\sum_{t=1}^{250}
+\frac{|x_t-\mu_t|}{\sigma_t+10^{-8}}.
+\end{equation}
+The threshold is set as for the other models. The method involves no random
+training. It was added after the other experiments, and is compared at beat
+level only.
+
+\subsection{Anomaly Scoring and Threshold Selection}
+
+Each model assigns every heartbeat a numerical anomaly score, which measures
+how unusual the beat is according to the patterns learned from normal training
+data. Although the three models calculate these scores differently, they are
+defined so that higher values consistently indicate more anomalous heartbeats.
+
+\subsubsection{Anomaly Score Calculation}
+
+For the convolutional autoencoder, the anomaly score is the mean squared
+reconstruction error between the original heartbeat and its reconstructed
+version:
+
+\begin{equation}
+S_{\mathrm{AE}}(x) =
+\frac{1}{250}
+\sum_{t=1}^{250}
+(x_t-\hat{x}_t)^2,
+\end{equation}
+
+where $x_t$ is the original signal value at sample $t$ and $\hat{x}_t$ is the
+corresponding reconstructed value. A larger reconstruction error indicates
+that the model has greater difficulty reproducing the heartbeat.
+
+The scoring direction used during the first development attempt is discussed in the Convolutional Autoencoder subsection.
+
+For the Isolation Forest, the anomaly score is the negative of the
+\texttt{decision\_function} output. This inversion is necessary because the
+original function assigns higher values to observations considered more
+normal:
+
+\begin{equation}
+S_{\mathrm{IF}}(x) =
+-\mathrm{decision\_function}(x).
+\end{equation}
+
+For the prediction-based MLP, the anomaly score is the mean squared prediction
+error between the actual and predicted final 50 samples of the heartbeat:
+
+\begin{equation}
+S_{\mathrm{MLP}}(x) =
+\frac{1}{50}
+\sum_{t=201}^{250}
+(x_t-\hat{x}_t)^2.
+\end{equation}
+
+A higher prediction error indicates that the final portion of the heartbeat
+was more difficult to predict from its first 200 samples, suggesting a
+potentially unusual pattern.
+
+The three scoring functions have different numerical scales and therefore
+their raw values cannot be compared directly. Furthermore, an anomaly score
+is not a probability: it is a model-specific measure of how unusual an
+observation is.
+
+\subsubsection{Threshold Selection}
+
+An anomaly score is a continuous numerical value and must be converted into
+a binary decision to classify a heartbeat as normal or abnormal. This is
+achieved using a threshold.
+
+For each model, the threshold was set to the 95th percentile of the anomaly
+scores calculated on normal validation heartbeats:
+
+\begin{equation}
+T =
+Q_{0.95}\left(\mathcal{S}_{\mathrm{val}}^{(0)}\right),
+\end{equation}
+
+where $\mathcal{S}_{\mathrm{val}}^{(0)}$ denotes the set of anomaly scores
+obtained from normal validation heartbeats, and $Q_{0.95}$ denotes the
+95th percentile.
+
+By construction, approximately 95\% of normal validation heartbeats have
+scores below this threshold, while approximately 5\% may exceed it. This
+provides a consistent operating point based on normal validation data.
+However, it does not guarantee the same false-positive rate on unseen test
+patients, nor does it directly determine how many abnormal heartbeats will
+be detected.
+
+The 95th percentile was selected as the operating point for the final
+experiments rather than being optimized using test performance. Other
+percentiles were also investigated in a threshold sensitivity experiment,
+which is discussed in the Results section.
+
+The threshold is calculated independently for each model because the three
+anomaly scores have different numerical scales. The resulting thresholds
+are presented in Table~\ref{tab:thresholds}.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lc}
+\toprule
+Model & Threshold \\
+\midrule
+Convolutional autoencoder & 0.07224419 \\
+Isolation Forest & 0.04553819 \\
+Prediction-based MLP & 0.59845308 \\
+Z-score baseline & 1.4261113 \\
+\bottomrule
+\end{tabular}
+\caption{Final anomaly-detection thresholds obtained from the 95th percentile
+of normal validation scores for each model.}
+\label{tab:thresholds}
+\end{table}
+
+\subsubsection{Autoencoder Scoring and Threshold Development}
+
+During the development of the convolutional autoencoder, the scoring
+direction and the corresponding threshold were investigated across two
+architectural versions. The first implementation, documented in
+\path{notebooks/autoencoder_v1_no_bottleneck.ipynb}, did not contain an
+explicit fully connected bottleneck. In this version, abnormal validation
+heartbeats tended to have lower reconstruction errors than normal ones.
+Consequently, using the reconstruction error directly produced an
+unexpected scoring direction.
+
+To investigate this behavior, two scoring conventions were examined:
+the positive reconstruction error and its negative. Each convention
+required its own threshold, calculated from the 95th percentile of the
+corresponding normal validation scores.
+
+The positive reconstruction-error score produced a test ROC-AUC of
+approximately 0.184 and an F1-score of 0.008. Reversing the score direction
+improved the test F1-score to approximately 0.434, with precision of 0.374
+and recall of 0.515. However, this reversed convention treated lower
+reconstruction errors as more anomalous, which was inconsistent with the
+intended interpretation of reconstruction-based anomaly detection.
+
+The architecture was subsequently revised by introducing an explicit
+16-dimensional bottleneck, as documented in
+\path{notebooks/autoencoder_model.ipynb}. With this revised implementation,
+abnormal validation heartbeats generally produced higher reconstruction
+errors than normal ones. The conventional positive reconstruction-error
+score could therefore be used again.
+
+Table~\ref{tab:ae_thresholds} summarizes the thresholds and corresponding
+test-set results obtained during this development process.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llrccc}
+\toprule
+Version & Score & Threshold & Precision & Recall & F1 \\
+\midrule
+Without bottleneck & Error & 0.000805 & 0.050 & 0.004 & 0.008 \\
+Without bottleneck & $-$Error & $-0.000038$ & 0.374 & 0.515 & 0.434 \\
+With bottleneck & Error & 0.07224419 & 0.287 & 0.149 & 0.196 \\
+\bottomrule
+\end{tabular}
+\caption{Autoencoder scoring and threshold development, with the
+corresponding test-set classification metrics.}
+\label{tab:ae_thresholds}
+\end{table}
+
+The threshold values in this table should not be compared directly as
+indicators of model quality. The two architectures produce reconstruction
+errors on different numerical scales, and the reversed scoring convention
+also changes the sign and ordering of the scores. The comparison is instead
+intended to document the development process and the effect of the scoring
+direction on the resulting classifications.
+
+The reversed-score experiment is treated as exploratory. Several percentile
+thresholds were examined using test results during this early development
+stage. Consequently, the test set was not completely untouched throughout
+the entire model-development process, and this should be considered when
+interpreting the final evaluation results.
+
+The final implementation uses the bottleneck architecture and the positive
+reconstruction error as its anomaly score. Its threshold is
+$T_{\mathrm{AE}}=0.07224419$, calculated from the 95th percentile of normal
+validation reconstruction errors. This choice preserves the intended
+interpretation that higher reconstruction errors indicate greater
+anomalousness.
+
+\subsubsection{Binary Classification Rule}
+
+Once the anomaly score and its corresponding threshold have been determined,
+each heartbeat is assigned a binary prediction using the same decision rule
+for all three models:
+
+\begin{equation}
+\hat{y}(x) =
+\begin{cases}
+1, & \text{if } S(x) > T,\\
+0, & \text{if } S(x) \leq T,
+\end{cases}
+\end{equation}
+
+where $S(x)$ denotes the anomaly score, $T$ is the model-specific threshold,
+and $\hat{y}(x)$ is the predicted class. A prediction of 1 indicates an
+abnormal heartbeat, whereas a prediction of 0 indicates a normal heartbeat.
+
+For the final evaluation, the thresholds of the three retained models were
+calculated from their respective normal validation scores and then applied
+to the test set. Test labels were not used to calculate these final
+threshold values. However, the earlier exploratory autoencoder experiment
+involved test-result inspection, as explained above.
+
+\section{Experimental Protocol}
+\subsection{Experimental Setup}
+
+The experiments use the MIT-BIH heartbeats described in the Data section, split
+by patient into training (29 patients), validation (7) and test (7) sets
+(Table~\ref{tab:stats}). No patient appears in more than one set, which
+prevents patient-level leakage. However, the validation and test sets contain
+only 7 patients each, so the thresholds and the final results may depend
+strongly on which patients they are. Records 201 and 202, which belong to the
+same person, share one patient identifier and are both in the training set.
+
+All three models are fitted on the 60\,195 normal training heartbeats only. The
+validation set was used during model development and to set the alarm
+thresholds, at the 95th percentile of the scores of its normal beats. The test
+set was used to measure the performance of the models with these thresholds.
+
+To measure variability, each model was also trained with seeds 0 to 4
+(\path{src/multi_seed.py}).
+
+One limitation should be noted. Test results were examined while the first
+autoencoder was being developed, so the test set was not completely untouched
+during development. Final test results should be read with this in mind.
+
+The code is written in Python, using PyTorch~\cite{paszke2019} for the neural networks,
+scikit-learn~\cite{pedregosa2011} for Isolation Forest and the metrics, \texttt{wfdb} to read the
+recordings and Streamlit for the application. The models were trained on a CPU only (Intel Core i5-8350U at 1.70\,GHz,
+16\,GB of RAM). Training took approximately 7\,min 9\,s for the autoencoder,
+46.6\,s for the MLP and 1.4\,s for Isolation Forest.
+
+\subsection{Training Configuration}
+
+All three models follow the normal-only training strategy described in the
+Methods section. They were fitted on the 60\,195 normal heartbeats of the
+training set, and abnormal training beats were not used.
+
+\subsubsection{Neural Network Training}
+
+The convolutional autoencoder and the prediction-based MLP were trained with
+the Adam (Adaptive Moment Estimation) optimiser~\cite{kingma2015}. Adam uses
+running estimates of the first and second moments of the gradients to adapt the
+step size of each parameter. It was selected because it is well suited to
+training neural networks and usually works well with little tuning. Both models
+used a learning rate of 0.001, a batch size of 128 and 20 epochs. Other
+optimizers and hyperparameter values were not compared.
+
+The two networks were trained independently, each minimizing its own mean
+squared error: over all 250 samples for the autoencoder, and over the last 50
+samples for the MLP.
+
+Training and validation losses were recorded at every epoch. For the
+autoencoder, the validation loss was computed on normal validation beats only.
+For the MLP, it was computed on all validation beats, including abnormal ones,
+so the two validation curves are not directly comparable. The weights of the
+last epoch were kept.
+
+A random seed of 0 was fixed for the final autoencoder, but no seed was fixed
+for the MLP.
+
+\subsubsection{Isolation Forest Configuration}
+
+Isolation Forest does not use gradient-based optimization. It builds an
+ensemble of isolation trees using random feature selection and random splits.
+It was configured with 200 trees (\texttt{n\_estimators=200}),
+\texttt{contamination='auto'} and a random state of 42. The setting
+\texttt{max\_samples='auto'} was left at its default, so each tree uses 256
+training beats.
+
+\subsection{Evaluation Metrics}
+
+The performance of the three anomaly detection models was
+evaluated using several metrics: ROC-AUC, PR-AUC, precision,
+recall and F1-score. These metrics were selected to assess
+both the ability of each model to distinguish normal from
+abnormal heartbeats and its performance when making binary
+anomaly predictions.
+
+In this study, abnormal heartbeats were considered the
+positive class, while normal heartbeats were considered the
+negative class.
+
+\subsubsection{Precision}
+
+Precision measures the proportion of heartbeats predicted
+as abnormal that were actually abnormal. It indicates how
+reliable the model's positive predictions are.
+
+\[
+\text{Precision} =
+\frac{TP}{TP+FP}
+\]
+
+where $TP$ represents true positives and $FP$ represents
+false positives.
+
+\subsubsection{Recall}
+
+Recall measures the proportion of actual abnormal
+heartbeats correctly identified by the model. It is
+particularly important in anomaly detection because a
+low recall indicates that many abnormal heartbeats are
+being missed.
+
+\[
+\text{Recall} =
+\frac{TP}{TP+FN}
+\]
+
+where $FN$ represents false negatives.
+
+\subsubsection{F1-Score}
+
+The F1-score is the harmonic mean of precision and recall.
+It provides a single measure that balances the two metrics,
+which is useful when both false alarms and missed anomalies
+need to be considered.
+
+\[
+F1 = 2 \times
+\frac{\text{Precision}\times\text{Recall}}
+{\text{Precision}+\text{Recall}}
+\]
+
+\subsubsection{ROC-AUC}
+
+The Receiver Operating Characteristic (ROC) curve
+illustrates the relationship between the true positive
+rate (recall) and the false positive rate at different
+classification thresholds.
+
+The Area Under the ROC Curve (ROC-AUC) summarizes this
+relationship in a single value. A value closer to 1
+indicates better discrimination between normal and
+abnormal heartbeats, while a value around 0.5 indicates
+performance similar to random ranking.
+
+\subsubsection{PR-AUC}
+
+The Precision-Recall (PR) curve represents the relationship
+between precision and recall at different classification
+thresholds. Its area, referred to as PR-AUC, summarizes
+the trade-off between these two metrics.
+
+PR-AUC is particularly relevant to this study because
+the dataset is imbalanced, with abnormal heartbeats
+representing a minority of the observations. It therefore
+provides a complementary view of model performance
+that focuses on the identification of the positive class.
+In practice, PR-AUC is computed as average precision, using the
+\texttt{average\_precision\_score} function of scikit-learn. A random ranking
+would obtain a PR-AUC close to the share of abnormal beats, about 0.10 on the
+test set, so values should be compared with this level rather than with 0.5.
+
+\subsubsection{Metric Selection}
+
+Accuracy was not used as the primary evaluation metric.
+Because normal heartbeats represent the majority class,
+a model could achieve relatively high accuracy by
+classifying most heartbeats as normal while failing to
+identify a substantial proportion of abnormal ones.
+
+For this reason, precision, recall, F1-score, ROC-AUC
+and PR-AUC were considered together to provide a more
+complete evaluation of the models.
+ROC-AUC and PR-AUC are computed from the anomaly scores and do not depend on
+the chosen threshold, whereas precision, recall and F1-score do. A model can
+therefore rank heartbeats well and still miss many of them at its threshold.
+
+\subsection{Threshold Sensitivity Experiment}
+
+This experiment measures how the alarm threshold affects each detector. For
+each model, thresholds were set at the 90th, 95th, 97.5th and 99th percentiles
+of the scores of the \emph{normal} validation beats:
+\begin{equation}
+T_p = \operatorname{Percentile}\big(\mathcal{S}^{(0)}_{\mathrm{val}}, p\big).
+\end{equation}
+By construction, these correspond to false positive rates of about 10\%, 5\%,
+2.5\% and 1\% on validation data. Precision, recall and F1-score were then
+computed on all validation beats. The test set was not used.
+
+\subsection{Event-Based Evaluation}
+
+Besides beat-level evaluation, we assessed whether the models detect episodes
+of abnormal beats, since a model may notice an episode without flagging every
+beat in it.
+
+Reference events were built separately for each test recording. Abnormal beats
+were placed in the same event when they were at most five seconds apart, even
+if normal beats occurred between them. The 1\,620 abnormal test beats formed
+494 reference events. The beats predicted as abnormal by each model were
+grouped in the same way. The five-second gap is a choice made for this
+experiment, not a clinical definition of an arrhythmia episode.
+
+A predicted event and a reference event could be matched if they belonged to
+the same recording and their time intervals overlapped. A one-to-one matching
+was computed with the maximum bipartite matching algorithm of
+SciPy~\cite{virtanen2020}, so that each event was matched at most once. Matched
+pairs count as true positives, unmatched predicted events as false positives
+and unmatched reference events as false negatives. Precision, recall and
+F1-score are then computed as at beat level.
+\subsection{Drift Experiment}
+
+\subsubsection{Objective}
+
+In real recordings, the baseline of an ECG can wander because of
+breathing, body movement or changes in electrode contact, without
+any change in the heart's activity. This experiment measures how
+sensitive the three detectors are to such a perturbation, using
+a controlled and simulated baseline shift.
+As shown in Course~7 for denoising autoencoders, a standard autoencoder trained only on clean data is not inherently robust to unseen signal corruptions or shifts; this experiment therefore evaluates how a simple post-normalization baseline drift affects the anomaly scores and fixed thresholds of the three detectors.
+
+\subsubsection{Drift Generation}
+
+We created a linear ramp of 250 equally spaced values from $-0.2$ to $+0.2$:
+
+\begin{equation}
+d_t = -0.2 + 0.4\,\frac{t-1}{249},
+\qquad t = 1,\dots,250,
+\end{equation}
+
+and added to each of the 15\,918 test heartbeats:
+
+\begin{equation}
+\mathbf{x}_i^{\mathrm{drift}}
+=
+\mathbf{x}_i+\mathbf{d}.
+\end{equation}
+
+The ramp was added after per-beat Z-score normalization, so its
+magnitude is expressed relative to the standard deviation of
+each normalized beat. The drifted beats were not normalized again.
+The experiment therefore does not reproduce baseline wander in
+raw recordings before preprocessing. We only tested one drift shape and
+strength.
+
+\subsubsection{Evaluation Procedure}
+
+We applied the previously trained models to the drifted beats
+without retraining or fine-tuning, using the scoring procedures
+described in the Methods section. We kept the original alarm thresholds  unchanged for both the original and drifted test sets:
+0.07224 for the autoencoder, 0.04554 for Isolation Forest and
+0.59845 for the prediction MLP.
+
+Results on the original and drifted test sets were compared
+against the same ground-truth labels. ROC-AUC and PR-AUC (average precision) were computed
+from the continuous anomaly scores, while precision, recall
+and F1-score were calculated from the threshold-based predictions.
+
+\section{Results}
+\subsection{Training Behaviour}
+
+\subsubsection{Convolutional Autoencoder}
+Figure~\ref{fig:ae_training_loss} shows the mean squared reconstruction error
+of the convolutional autoencoder over its 20 training epochs.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]{figures/autoencoder_training_loss.png}
+    \caption{Training and validation reconstruction loss of the convolutional
+    autoencoder, both computed on normal heartbeats.}
+    \label{fig:ae_training_loss}
+\end{figure}
+
+The training loss decreased from 0.0975 in the first epoch to 0.0074 in the
+last. Most of this reduction occurred between the first and second epochs,
+followed by a slower, gradual improvement.
+
+The validation loss also decreased overall, from 0.0387 to 0.0182, with minor
+fluctuations. Its lowest value, 0.0179, was reached at epoch 19. The weights of
+the last epoch were kept.
+
+From the second epoch onwards, the validation loss remained higher than the
+training loss, which indicates a generalization gap. Both losses were computed
+on normal beats only, and the validation beats come from patients not seen in
+training, which is a likely reason for this gap. The validation loss showed no
+sustained increase, so there is no clear sign of overfitting within the 20
+epochs.
+
+Consistent with Course~7's observation that low reconstruction error on training data alone does not guarantee good anomaly detection (since an unconstrained model can also reconstruct anomalies well), the autoencoder's usefulness is assessed downstream using its separation between normal and abnormal test scores (Section~\ref{sec:anomaly_score_distributions}) rather than by its final training MSE alone.
+
+
+
+\subsubsection{Prediction-Based MLP}
+
+Figure~\ref{fig:mlp_training_loss} presents the training and validation losses
+of the prediction-based MLP over 20 epochs.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]{figures/mlp_training_loss.png}
+    \caption{Training loss (normal beats) and validation loss (all beats) of the
+    prediction-based MLP over 20 epochs.}
+    \label{fig:mlp_training_loss}
+\end{figure}
+
+The training loss decreased from 0.0399 in the first epoch to 0.0144 in the
+last. In contrast, the validation loss showed no consistent downward trend: it
+fluctuated between about 0.1386 and 0.1539 and ended at 0.1502. The improvement
+on the training data therefore did not carry over to the validation data.
+
+This large gap may indicate limited generalization or overfitting, but it
+cannot be attributed to overfitting alone, and it has several limitations. The
+validation loss was computed on all validation beats, including abnormal ones,
+while training used normal beats only, so the two curves are not directly
+comparable. The validation patients also differ from the training patients. In
+addition, no random seed was fixed, so the curve changes slightly between runs,
+and the weights of the last epoch were kept rather than those with the lowest
+validation loss.
+
+\subsection{Anomaly Score Distributions}
+
+Before comparing the models using summary metrics, we examine the scores
+they assign to the test beats: 14\,298 normal and 1\,620 abnormal. A useful
+detector should assign clearly higher scores to abnormal beats than to
+normal ones, with its decision threshold separating the two groups as
+effectively as possible.
+
+\subsubsection{Reading the Box Plots}
+
+Figure~\ref{fig:score_dist} shows one panel per model. Each box spans the
+middle 50\% of the scores, from the first quartile (Q1) to the third
+quartile (Q3), and the line inside it represents the median. The whiskers
+extend to the most distant values within 1.5 times the interquartile range
+from the box. Scores beyond the whiskers are treated as outliers and are
+not displayed, to keep the boxes readable. The dashed red line represents
+the alarm threshold, so beats with scores above it are flagged as
+abnormal. Each panel has its own vertical scale, and score values cannot
+be compared directly between models.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/score_distributions.png}
+    \caption{Test anomaly scores of normal and abnormal beats for the three
+    detectors. Outliers beyond the whiskers are hidden.}
+    \label{fig:score_dist}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{llccccc}
+\toprule
+Model & Class & Q1 & Median & Q3 & Mean & Above threshold \\
+\midrule
+Autoencoder & Normal & 0.006 & 0.008 & 0.013 & 0.017 & 4.19\% \\
+ & Abnormal & 0.026 & 0.041 & 0.059 & 0.050 & 14.88\% \\
+\midrule
+Isolation Forest & Normal & $-0.108$ & $-0.083$ & $-0.052$ & $-0.075$ & 1.34\% \\
+ & Abnormal & 0.006 & 0.016 & 0.041 & 0.021 & 20.74\% \\
+\midrule
+Prediction MLP & Normal & 0.009 & 0.031 & 0.117 & 0.133 & 4.14\% \\
+ & Abnormal & 0.016 & 0.039 & 0.086 & 0.137 & 6.05\% \\
+\bottomrule
+\end{tabular}
+\caption{Summary of the test anomaly scores. For normal beats, the last
+column represents the false positive rate; for abnormal beats, it
+represents recall.}
+\label{tab:score_stats}
+\end{table}
+
+\subsubsection{Convolutional Autoencoder}
+\label{sec:anomaly_score_distributions}
+
+The autoencoder separates the two classes relatively well. The median
+reconstruction error of abnormal beats (0.041) is approximately five times
+that of normal beats (0.008). Moreover, the interquartile ranges do not
+overlap: the first quartile of abnormal scores (0.026) is higher than the
+third quartile of normal scores (0.013). This indicates a clear difference
+between the central portions of the two score distributions. Normal errors
+are also more concentrated, whereas abnormal errors are more spread out,
+which is consistent with abnormal beats containing several different
+waveform patterns.
+
+However, the threshold (0.072) lies above the third quartile of abnormal
+scores (0.059). Consequently, many abnormal beats receive higher scores
+than typical normal beats but still remain below the alarm threshold.
+Only 14.88\% of abnormal beats are detected (241 of 1\,620), while
+1\,379 are missed. In addition, 4.19\% of normal beats (599) are
+incorrectly flagged as abnormal.
+
+\subsubsection{Isolation Forest}
+
+Isolation Forest also shows a clear separation between the two classes.
+Its scores are negative for most normal beats and positive for most
+abnormal ones; however, their relative ordering is what matters for
+anomaly detection, not their sign. The median increases from $-0.083$
+for normal beats to 0.016 for abnormal beats. Similarly, the first
+quartile of abnormal scores (0.006) is above the third quartile of
+normal scores ($-0.052$).
+
+The threshold (0.046) lies just above the third quartile of abnormal
+scores (0.041). This results in a low false positive rate of 1.34\%
+(192 normal beats), but only 20.74\% of abnormal beats are detected
+(336 of 1\,620), leaving 1\,284 undetected. The lower test false
+positive rate suggests that the selected threshold behaved more
+conservatively on the test set than its intended validation operating
+point.
+
+\subsubsection{Prediction-Based MLP}
+
+The MLP shows considerably weaker separation between the two classes.
+The median scores are relatively close (0.031 for normal beats and
+0.039 for abnormal beats), while their means are almost identical
+(0.133 and 0.137, respectively). The two interquartile ranges overlap
+substantially. In addition, Q3 is higher for normal beats (0.117)
+than for abnormal ones (0.086), indicating that a considerable
+proportion of normal beats receive higher scores than abnormal beats.
+
+For both classes, the mean is substantially higher than the median,
+suggesting a right-skewed distribution with a small number of very
+large prediction errors. The threshold (0.598) lies far above both
+boxes and their whiskers, meaning that the alarms are generated by
+extreme scores. These scores occur slightly more frequently among
+abnormal beats (6.05\%, or 98 beats) than among normal beats
+(4.14\%, or 592 beats). Consequently, most detected alarms are false
+positives.
+
+A possible limitation is related to the design of the prediction task.
+The model predicts only the last 50 samples using the first 200
+samples as input. In particular, the main spike of the beat, at sample 100, is only used as input
+and never contributes to the score, which may limit the detection of
+abnormalities expressed in the earlier part of the heartbeat.
+
+\paragraph{Why the threshold is so high:}
+The threshold is the 95th percentile of the errors on normal validation beats,
+and these errors have a long tail. The 90th percentile is only 0.164, the 95th
+is 0.598 and the 97.5th is 2.022. A small share of poorly predicted normal beats
+therefore pushes the threshold far above the typical scores.
+
+\paragraph{Limitations:}
+The cause of these very large errors was not investigated. Possible
+explanations are differences between patients or unusual or noisy beats among
+those labeled normal. The design of the model may also contribute: the main
+spike is never predicted, and only one architecture and one split of 200 input
+and 50 target samples were tested. A split with 80 input and 170 target samples would include the
+main spike in the prediction, but it was not evaluated. In addition, no random seed was fixed, so the
+exact scores and threshold change if the model is retrained. These results
+should not be taken to mean that prediction-based detection is unsuitable for
+ECG signals.
+
+\subsubsection{Comparison}
+
+Isolation Forest and the autoencoder both assign clearly higher scores
+to abnormal beats than to normal ones, whereas the MLP provides much
+weaker separation. This observation is consistent with their test
+ROC-AUC values: 0.948, 0.908 and 0.544, respectively.
+
+For the autoencoder and Isolation Forest, the results suggest that
+their relatively good ranking ability is not fully reflected at the
+selected operating points, partly because their thresholds are
+conservative. Although abnormal beats generally receive higher scores,
+many do not exceed the selected thresholds and are therefore missed.
+For the MLP, changing the threshold alone is unlikely to resolve the
+problem, since the two score distributions overlap substantially.
+
+The thresholds were determined using validation data and were not
+adjusted after examining these test distributions.
+
+\subsection{Heartbeat-Level Test Results}
+
+The three anomaly detection models were evaluated on the held-out test
+set, which contains 15\,918 heartbeats: 14\,298 normal and 1\,620
+abnormal. The evaluation was performed at the heartbeat level, using
+the anomaly scores and the decision thresholds determined during
+validation.
+
+Table~\ref{tab:test_performance} summarizes the performance of the
+three models using ROC-AUC, PR-AUC, precision, recall, and F1-score.
+
+\begin{table}[H]
+\centering
+\caption{Heartbeat-level performance of the three models on the test set.}
+\label{tab:test_performance}
+\begin{tabular}{lccccc}
+\toprule
+Model & ROC-AUC & PR-AUC & Precision & Recall & F1-score \\
+\midrule
+Autoencoder & 0.9081 & 0.3840 & 0.2869 & 0.1488 & 0.1959 \\
+Isolation Forest & 0.9478 & 0.5991 & 0.6364 & 0.2074 & 0.3128 \\
+Prediction MLP & 0.5441 & 0.1073 & 0.1420 & 0.0605 & 0.0848 \\Z-score baseline & 0.9418 & 0.5838 & 0.5673 & 0.1198 & 0.1978 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+These values are those of the saved models; variation across seeds is reported
+in Table~\ref{tab:seeds}.
+
+
+The Isolation Forest achieved the best overall performance, obtaining
+the highest ROC-AUC (0.9478), PR-AUC (0.5991), precision (0.6364),
+recall (0.2074), and F1-score (0.3128). It therefore provided the
+strongest separation between normal and abnormal heartbeats among
+the three evaluated models.
+Despite achieving the best overall performance, the Isolation Forest
+still failed to detect a substantial proportion of abnormal
+heartbeats. Out of the 1\,620 abnormal beats in the test set, it
+correctly identified only 336, while 1\,284 were incorrectly
+classified as normal. This corresponds to a recall of only
+20.74\%, highlighting an important limitation of the model.
+Furthermore, it incorrectly flagged 192 normal heartbeats as
+abnormal. Therefore, although the Isolation Forest outperformed
+the other models, its detection capability remained limited,
+particularly in terms of identifying abnormal heartbeats.
+
+The convolutional autoencoder also achieved good ranking performance,
+with a ROC-AUC of 0.9081. However, its recall was relatively low
+(0.1488), meaning that it detected only a limited proportion of the
+abnormal heartbeats at the selected threshold. Its precision of
+0.2869 indicates that a substantial proportion of its predicted
+anomalies were false positives.
+
+In contrast, the prediction-based MLP performed poorly, with a
+ROC-AUC of 0.5441 and a PR-AUC of 0.1073. Its F1-score of 0.0848
+was also the lowest among the three models. These results indicate
+that its anomaly scores provided limited discrimination between
+normal and abnormal heartbeats.
+
+Overall, the Isolation Forest outperformed the other two approaches
+on the test set, while the autoencoder showed promising ranking
+ability but limited detection at its selected operating threshold.
+The prediction-based MLP did not achieve satisfactory discrimination
+between the two classes.
+The Z-score baseline exceeded the autoencoder in ROC-AUC, PR-AUC and precision,
+with a similar F1-score but a lower recall. Isolation Forest remained the best
+model, although its ROC-AUC and PR-AUC are only slightly above those of this
+very simple rule.
+
+
+\subsubsection{ROC curve comparison}
+
+Figure~\ref{fig:roc_comparison} compares the ROC curves of the three
+models on the test set.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]
+    {figures/roc_curve_comparison.png}
+    \caption{ROC curves of the three anomaly detection models on the
+    test set.}
+    \label{fig:roc_comparison}
+\end{figure}
+
+The Isolation Forest achieved the highest ROC-AUC (0.9478), followed
+by the convolutional autoencoder (0.9081). Both models demonstrate
+a strong ability to rank abnormal heartbeats above normal ones.
+The prediction-based MLP obtained a ROC-AUC of 0.5441, indicating
+that its ranking performance was only slightly better than random
+ordering.
+
+These results show that the Isolation Forest and autoencoder can
+distinguish between the two classes to a considerably greater extent
+than the prediction-based MLP. However, ROC-AUC measures ranking
+performance across thresholds and does not necessarily reflect the
+number of anomalies detected at the selected operating threshold.
+
+\subsubsection{Precision–Recall curve comparison}
+
+Figure~\ref{fig:pr_comparison} presents the Precision--Recall curves
+of the three models, together with the positive-class prevalence as
+a reference baseline.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]
+    {figures/precision_recall_curve_comparison.png}
+    \caption{Precision--Recall curves of the three anomaly detection
+    models on the test set. The dashed line represents the proportion
+    of abnormal heartbeats in the test set.}
+    \label{fig:pr_comparison}
+\end{figure}
+
+The Isolation Forest achieved the highest PR-AUC (0.5991), clearly
+outperforming the autoencoder (0.3840) and the prediction-based MLP
+(0.1073). Its performance above the positive-class prevalence
+baseline indicates that it can identify abnormal heartbeats with
+substantially better precision than random selection.
+
+The autoencoder also performed above the baseline, although its
+lower PR-AUC indicates a weaker precision--recall trade-off.
+The prediction-based MLP obtained a PR-AUC close to the baseline,
+confirming its limited ability to identify abnormal heartbeats.
+
+Considering both ROC and Precision--Recall analyses, the Isolation
+Forest provided the strongest overall discrimination, particularly
+under the class imbalance present in the test set.
+
+\subsection{Stability Across Seeds}
+
+Each model was also trained with five random seeds (0 to 4), using the same data
+and settings. The threshold was recomputed for each run.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Metric & Isolation Forest & Autoencoder & Prediction MLP \\
+\midrule
+ROC-AUC & $0.946 \pm 0.006$ & $0.899 \pm 0.006$ & $0.624 \pm 0.042$ \\
+PR-AUC & $0.590 \pm 0.036$ & $0.375 \pm 0.015$ & $0.131 \pm 0.014$ \\
+Precision & $0.612 \pm 0.060$ & $0.268 \pm 0.038$ & $0.146 \pm 0.006$ \\
+Recall & $0.154 \pm 0.040$ & $0.131 \pm 0.032$ & $0.060 \pm 0.004$ \\
+F1-score & $0.245 \pm 0.053$ & $0.175 \pm 0.037$ & $0.085 \pm 0.005$ \\
+\bottomrule
+\end{tabular}
+\caption{Test results over five seeds (mean $\pm$ standard deviation).}
+\label{tab:seeds}
+\end{table}
+
+The ranking of the models by mean value is the same for every metric. ROC-AUC is
+stable for Isolation Forest and the autoencoder. Metrics that depend on the
+threshold vary more: the F1-score of Isolation Forest ranges from 0.212 to
+0.338 across seeds, and that of the autoencoder from 0.129 to 0.218.
+
+The saved Isolation Forest (seed 42), used in the other experiments and in the
+application, has an F1-score of 0.313 and a recall of 0.207, above its five-seed
+means. Its results should therefore be seen as favourable. The saved MLP has a
+ROC-AUC of 0.544, below all five seeded runs (0.577 to 0.666). Five seeds and a
+single patient split give only a limited picture of variability.
+
+\subsection{Threshold Sensitivity Results}
+
+Table~\ref{tab:sensitivity} shows the results of the three detectors on the
+validation set at four threshold percentiles.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llcccc}
+\toprule
+Model & Metric & 90th & 95th & 97.5th & 99th \\
+\midrule
+Autoencoder & Precision & 0.207 & 0.271 & 0.377 & 0.466 \\
+ & Recall & 0.194 & 0.138 & 0.112 & 0.065 \\
+ & F1 & 0.200 & 0.183 & 0.173 & 0.114 \\
+\midrule
+Isolation Forest & Precision & 0.382 & 0.299 & 0.130 & 0.060 \\
+ & Recall & 0.459 & 0.158 & 0.028 & 0.005 \\
+ & F1 & 0.417 & 0.207 & 0.046 & 0.009 \\
+\midrule
+MLP & Precision & 0.178 & 0.274 & 0.309 & 0.398 \\
+ & Recall & 0.160 & 0.140 & 0.083 & 0.049 \\
+ & F1 & 0.169 & 0.185 & 0.131 & 0.087 \\
+\bottomrule
+\end{tabular}
+\caption{Validation results at four threshold percentiles.}
+\label{tab:sensitivity}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/threshold_precision.png}
+\caption{Validation precision against threshold percentile.}
+\label{fig:th_precision}
+\end{figure}
+
+Figure~\ref{fig:th_precision} shows how precision, the proportion of truly
+abnormal beats among all beats flagged as anomalous, changes with the
+threshold. For the autoencoder and the MLP, precision increases as the
+threshold becomes stricter, so a larger share of their alarms is correct. In
+contrast, the precision of Isolation Forest decreases, from 0.382 at the 90th
+percentile to 0.060 at the 99th. A stricter threshold therefore does not
+improve precision for every detector.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/threshold_recall.png}
+\caption{Validation recall against threshold percentile.}
+\label{fig:th_recall}
+\end{figure}
+
+Figure~\ref{fig:th_recall} shows that recall decreases for all three models as
+the threshold increases. This is expected, since fewer beats are flagged,
+including fewer of the truly abnormal ones. Isolation Forest shows the largest
+decrease, from 0.459 at the 90th percentile to 0.005 at the 99th, so its
+ability to detect abnormal beats is particularly sensitive to the threshold.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/threshold_f1.png}
+\caption{Validation F1-score against threshold percentile.}
+\label{fig:th_f1}
+\end{figure}
+
+Figure~\ref{fig:th_f1} shows the F1-score, which balances precision and recall.
+Isolation Forest and the autoencoder reach their highest values at the 90th
+percentile (0.417 and 0.200), while the MLP performs best at the 95th (0.185).
+The best balance is therefore obtained at different percentiles for different
+models.
+
+Although the 90th percentile gives the highest validation F1-score for the
+autoencoder and Isolation Forest, the 95th percentile was kept for all three
+models. It corresponds to a target false positive rate of about 5\% on normal
+validation beats and applies one consistent rule to every detector.
+
+The results show a trade-off between detecting more abnormal beats and limiting
+false alarms. Isolation Forest has a much higher F1-score at the 90th
+percentile than at the 95th, which suggests that the 90th percentile could be a
+better operating point for it, at the cost of more false alarms. We kept the
+criterion fixed in advance rather than choosing the threshold with the highest
+observed F1-score.
+
+\subsection{Event-Based Results}
+\begin{table}[H]
+\centering
+\begin{tabular}{lccccc}
+\toprule
+Model & Predicted & Matched & Precision & Recall & F1-score \\
+\midrule
+Autoencoder & 157 & 111 & 0.707 & 0.225 & 0.341 \\
+Isolation Forest & 197 & 138 & 0.701 & 0.279 & 0.399 \\
+Prediction MLP & 192 & 112 & 0.569 & 0.227 & 0.324 \\
+\bottomrule
+\end{tabular}
+\caption{Event-based results on the test set (494 reference events).}
+\label{tab:event_results}
+\end{table}
+
+Table~\ref{tab:event_results} shows that Isolation Forest achieved the highest
+event-level F1-score (0.399) and recall (0.279), matching 138 of the 494
+reference events. The autoencoder had the highest precision (0.707), slightly
+above Isolation Forest (0.701). The prediction MLP had the lowest precision
+(0.569) and F1-score (0.324), although its recall (0.227) was close to that of
+the autoencoder.
+
+All three models missed more than 70\% of the reference events. Event-level
+scores are higher than beat-level scores, but this does not mean that the
+models are better: an event counts as found when the time intervals overlap,
+which is an easier criterion. No random-alarm baseline was computed, so we
+cannot say how much of this level could be reached by chance.
+
+\subsection{Drift Experiment Results}
+
+Table~\ref{tab:drift_results} compares the performance of the
+three models on the original and drifted test sets.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llccccc}
+\toprule
+Model & Condition & ROC-AUC & PR-AUC & Precision & Recall & F1-score \\
+\midrule
+\multirow{2}{*}{Autoencoder}
+& Original & 0.9081 & 0.3840 & 0.2869 & 0.1488 & 0.1959 \\
+& Drifted  & 0.9090 & 0.3830 & 0.2733 & 0.1395 & 0.1847 \\
+\midrule
+\multirow{2}{*}{Isolation Forest}
+& Original & 0.9478 & 0.5991 & 0.6364 & 0.2074 & 0.3128 \\
+& Drifted  & 0.9396 & 0.5640 & 0.7127 & 0.2420 & 0.3613 \\
+\midrule
+\multirow{2}{*}{Prediction MLP}
+& Original & 0.5441 & 0.1073 & 0.1420 & 0.0605 & 0.0848 \\
+& Drifted  & 0.5105 & 0.0991 & 0.1001 & 0.0611 & 0.0759 \\
+\bottomrule
+\end{tabular}
+\caption{Performance comparison between the original and drifted
+test sets.}
+\label{tab:drift_results}
+\end{table}
+
+
+The effect of the introduced drift varied across the three
+models. The convolutional autoencoder showed only minor changes
+in its ranking performance, with ROC-AUC increasing slightly
+from 0.9081 to 0.9090, while PR-AUC decreased from 0.3840 to
+0.3830. However, its precision, recall, and F1-score all
+decreased, indicating a slight deterioration in its
+classification performance at the fixed decision threshold.
+
+The Isolation Forest exhibited a different response. Its
+ROC-AUC decreased from 0.9478 to 0.9396, and its PR-AUC
+decreased from 0.5991 to 0.5640. Despite this reduction in
+ranking performance, its precision increased from 0.6364 to
+0.7127, while recall increased from 0.2074 to 0.2420.
+Consequently, its F1-score improved from 0.3128 to 0.3613.
+The fixed threshold therefore gave higher threshold-based metrics on the
+drifted test set, even though the ranking of the scores became weaker.
+
+The prediction-based MLP responded as follows: Its ROC-AUC decreased from 0.5441 to 0.5105, and
+its PR-AUC decreased from 0.1073 to 0.0991. Precision also
+fell from 0.1420 to 0.1001, while recall remained nearly
+unchanged, increasing slightly from 0.0605 to 0.0611.
+As a result, its F1-score decreased from 0.0848 to 0.0759.
+These changes suggest that the introduced drift further
+weakened the model's already limited ability to distinguish
+between normal and abnormal heartbeats.
+
+Overall, the three models responded differently to the perturbation. The
+autoencoder changed the least in ranking performance, although its
+threshold-based metrics declined slightly. The MLP showed the largest decrease
+in ROC-AUC and a marked loss of precision with almost unchanged recall, which
+means more false alarms. Isolation Forest showed the largest decrease in
+PR-AUC. It nevertheless kept the highest scores of the three models.
+
+The higher F1-score of Isolation Forest under drift should not be read as an
+improvement. Its ROC-AUC and PR-AUC both decreased, so it ranked the beats less
+well. The gain most likely comes from a shift of the scores relative to the
+fixed threshold, although this was not examined in detail.
+
+These results have limited scope. Only one drift shape (a linear ramp) and one
+strength ($\pm 0.2$) were tested. The ramp was simulated and added after
+normalization, so it does not reproduce real baseline wander, and the test set
+contains only 7 patients.
+
+\subsection{Error Analysis}
+
+This section examines where the three detectors fail on the test set. A false
+negative (FN) is a missed abnormal beat, and a false positive (FP) is a normal
+beat flagged as abnormal.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & & & \multicolumn{3}{c}{Missed abnormal (FN)} & \multicolumn{3}{c}{False alarms (FP)} \\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+Patient & Normal & Abnormal & AE & IF & MLP & AE & IF & MLP \\
+\midrule
+101 & 1859 & 3 & 3 & 3 & 3 & 12 & 7 & 3 \\
+119 & 1543 & 444 & 406 & 444 & 444 & 0 & 0 & 0 \\
+203 & 2528 & 447 & 256 & 167 & 354 & 574 & 144 & 503 \\
+214 & 2001 & 257 & 251 & 231 & 254 & 3 & 0 & 44 \\
+219 & 2082 & 72 & 68 & 48 & 71 & 1 & 35 & 23 \\
+221 & 2031 & 396 & 394 & 390 & 395 & 3 & 0 & 18 \\
+230 & 2254 & 1 & 1 & 1 & 1 & 6 & 6 & 1 \\
+\midrule
+Total & 14298 & 1620 & 1379 & 1284 & 1522 & 599 & 192 & 592 \\
+\bottomrule
+\end{tabular}
+\caption{Errors of the autoencoder (AE), Isolation Forest (IF) and MLP for each
+test patient.}
+\label{tab:errors_patient}
+\end{table}
+
+\subsubsection{False Alarms}
+False alarms are concentrated in one patient (Table~\ref{tab:errors_patient}).
+Patient 203 accounts for 574 of the 599 false alarms of the autoencoder (96\%),
+144 of 192 for Isolation Forest (75\%) and 503 of 592 for the MLP (85\%). The
+same patient also provides most correct detections, for example 280 of the 336
+of Isolation Forest. The overall precision and recall therefore depend strongly
+on this one patient.
+
+\subsubsection{Missed Abnormal Beats}
+Patients 119 and 221 hold 840 of the 1\,620 abnormal beats (52\%), and most of
+them are missed. They account for 58\% of the missed beats of the autoencoder
+and 65\% of those of Isolation Forest.
+
+\subsubsection{Ranking and Threshold Within Patients}
+For patients 119 and 221, the ROC-AUC computed within the patient is between
+0.996 and 1.000 for both the autoencoder and Isolation Forest. These models
+rank the abnormal beats of each patient above that patient's normal beats almost
+perfectly. Yet the autoencoder detects only 38 of 444 abnormal beats for patient
+119 and 2 of 396 for patient 221, and Isolation Forest detects 0 and 6. The
+scores are well ordered but mostly lie below the single threshold shared by all
+patients. This is the clearest finding of the error analysis: one global
+threshold does not suit every patient.
+
+The MLP behaves differently from the other two models. Its within-patient ROC-AUC is below 0.5 for patients 101, 214 and 219 (0.081, 0.067 and 0.176, respectively). This indicates that, for these patients, abnormal beats tend to receive lower anomaly scores than normal beats, resulting in a reversed ranking. However, the AUC for patient 101 should be interpreted cautiously because this patient has only three abnormal beats. Similarly, the AUC for patient 230 is based on only one abnormal beat and is therefore not reliable.
+
+\subsubsection{Agreement Between Models}
+
+Of the 1,620 abnormal heartbeats, 1,187 (73.3\%) were missed by all three models. A further 253 were detected by exactly one model, 118 by two models, and only 62 by all three. Therefore, considering a heartbeat as detected whenever at least one model flags it would increase the overall recall to approximately 26.7\%. However, this combined decision would also produce more false positives than any individual model, since a normal heartbeat flagged by at least one detector would be classified as abnormal. This limited agreement highlights the difficulty of detecting all abnormal heartbeat types using the three approaches.
+
+\subsubsection{Illustrative ECG Examples}
+
+Figure~\ref{fig:error_examples} presents four test heartbeats illustrating different outcomes of the autoencoder. The examples include a correctly detected abnormal heartbeat, a missed abnormal heartbeat, a false alarm with a typical reconstruction error, and a false alarm with the largest reconstruction error among normal beats.
+
+These examples provide a visual illustration of the model's decisions. They also show why individual errors should be examined alongside aggregate evaluation metrics: a normal heartbeat may receive a high anomaly score, while an abnormal heartbeat may remain below the detection threshold.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/error_examples.png}
+\caption{Examples of autoencoder detection outcomes on the test set:
+a detected abnormal beat, a missed abnormal beat, a typical false alarm,
+and a false alarm with the largest reconstruction error.}
+\label{fig:error_examples}
+\end{figure}
+
+\subsubsection{Possible Causes and Limitations}
+Several factors may explain these errors, although none was tested. Heartbeat
+shapes and score levels differ between patients. Normalizing each beat removes
+amplitude differences, and the fixed window drops the time between beats, which
+matters for premature beats. Errors were not analyzed by beat type, and the
+analysis covers only 7 patients. Patient-specific thresholds are a possible
+improvement, but they would require normal data from each new patient and were
+not evaluated.
+
+
+\subsection{Ablation Study: Effect of the Bottleneck}
+The effect of the bottleneck is reported in Table~\ref{tab:ae_comparison}. With
+the same scoring rule, the test ROC-AUC rose from 0.184 without the bottleneck
+to 0.908 with it, and the F1-score from 0.008 to 0.196. The comparison is not
+perfectly controlled, because the random seed and the number of parameters also
+changed, and only one bottleneck size was tested.
+
+\newpage
+\section{Application}
+
+\subsection{Application Architecture}
+
+To make the developed anomaly detection models accessible and easier to
+demonstrate, an interactive application was implemented using Streamlit.
+Rather than requiring users to execute the models directly through Python
+notebooks, the application provides a graphical interface through which
+individual ECG heartbeats can be submitted, analyzed and visualized.
+
+The application integrates the three detectors developed in this project:
+the 1D convolutional autoencoder, Isolation Forest and prediction-based MLP.
+Each model analyses the same input heartbeat using a different anomaly
+detection principle. Their outputs are then compared with their
+corresponding decision thresholds to determine whether an anomaly alert
+should be raised.
+
+The application is organized around five main operations: model loading,
+input acquisition and validation, signal preprocessing, anomaly detection
+and result visualization.
+
+\subsubsection{Application Interface and General Organization}
+
+The interface was designed to provide a clear overview of the heartbeat
+analysis process. It is divided into several sections, each serving a
+specific purpose.
+
+The main page begins with an introduction identifying the application as
+an ECG anomaly detection tool and briefly presenting its objective:
+analyzing individual heartbeats using three complementary detection
+approaches. A research disclaimer is also displayed prominently to clarify
+that the application is intended for experimental demonstration and not
+for clinical diagnosis or medical decision-making.
+
+The interface then presents the input section, where the user can provide
+an ECG heartbeat. Once a valid heartbeat is available, the application
+displays its waveform and proceeds to the detection stage. The results
+section presents the decisions of the three models separately, followed
+by a visualization comparing the original heartbeat with the
+autoencoder's reconstruction. A final section describes the main
+limitations of the system.
+
+This organization follows the analysis process itself: the user first
+provides a signal, then observes the model outputs, and finally examines
+a visualization that helps interpret the reconstruction behavior.
+
+\subsubsection{Model Loading and Integration}
+
+Before processing any input, the application loads the three previously
+trained models and their associated decision thresholds. The trained
+models are not retrained when the application is launched. Instead,
+their saved parameters are loaded from the project's model directory.
+
+The convolutional autoencoder and prediction-based MLP are implemented
+using PyTorch. Their network architectures are recreated in the
+application so that the saved parameters can be loaded into the
+corresponding model structures. The autoencoder uses its encoder and
+decoder to reconstruct the input heartbeat, whereas the prediction-based
+MLP uses its feed-forward network to predict the final part of the
+heartbeat from its initial part.
+
+The Isolation Forest model is loaded separately using Joblib, since it
+was developed using a classical machine-learning implementation rather
+than a PyTorch neural network.
+
+After loading, the neural networks are transferred to the available
+computing device, either a CUDA-enabled GPU or the CPU. They are also
+placed in evaluation mode. This ensures that the models are used for
+inference rather than training. The application additionally uses
+inference without gradient calculation, since updating model parameters
+is not required when analyzing a new heartbeat.
+
+To avoid repeatedly loading the neural networks during normal application
+interactions, the model-loading function is cached using Streamlit's
+resource-caching mechanism.
+
+The decision thresholds are loaded separately from JSON configuration
+files stored in the results directory. Each detector has its own
+configuration file and threshold. Keeping these values separate is
+important because the three models produce anomaly scores using
+different calculations and therefore operate on different numerical
+scales.
+
+If the required model files or threshold configurations cannot be
+loaded, the application displays an error and stops execution. This
+prevents the interface from presenting incomplete or misleading
+detection results.
+
+\subsubsection{Input Acquisition and Validation}
+
+To obtain an ECG heartbeat, the application allows the user to upload a CSV file containing exactly
+250 numerical samples. The file is read as a numerical array, and the
+application checks that it contains the required number of values and
+that all values are finite. This validation prevents inputs with an
+incorrect number of samples or invalid numerical values, such as
+infinities or NaNs, from being passed to the models.
+
+Once the input passes these checks, it is reshaped into a one-dimensional
+vector of 250 samples. This format corresponds to the fixed heartbeat
+representation used by the models during development.
+
+This input method ultimately provides the application with a single
+heartbeat represented by 250 numerical values. The application is
+therefore designed for individual, already segmented heartbeats rather
+than continuous ECG recordings.
+
+\subsubsection{Signal Preprocessing and Display}
+
+After a heartbeat has been obtained and validated, the application
+performs an additional normalization step before passing it to the
+models.
+
+For each heartbeat, the mean amplitude is subtracted from every sample,
+and the resulting values are divided by the heartbeat's standard
+deviation. A small constant, $\epsilon = 10^{-8}$, is added to the
+standard deviation to avoid division by zero.
+
+The normalization can be expressed as:
+
+\[
+x_{\mathrm{norm}}(i)
+=
+\frac{x(i)-\mu_x}{\sigma_x+\epsilon}
+\]
+
+where $x(i)$ is the original amplitude at sample $i$, $\mu_x$ is the
+mean amplitude of the heartbeat, and $\sigma_x$ is its standard
+deviation.
+
+This operation standardizes the input heartbeat independently,
+reducing differences in its overall amplitude and centering its values
+around zero. The resulting normalized signal is used consistently
+as the input to the three detectors.
+
+The normalized heartbeat is also displayed as a line plot in the
+interface. The horizontal axis represents the sample index, while the
+vertical axis represents the normalized ECG amplitude. Since the
+signals contain 250 samples and the expected sampling frequency is
+360 Hz, the displayed waveform represents a short heartbeat segment
+of approximately 0.69 seconds.
+
+This visualization allows the user to inspect the signal being
+analyzed before interpreting the detection results.
+
+\subsubsection{Anomaly Detection and Score Computation}
+
+Once preprocessing is complete, the same normalized heartbeat is
+passed independently to the three detection models. Although they
+analyze identical input data, they measure unusual behavior in
+different ways.
+
+\paragraph{Convolutional Autoencoder.}
+
+The autoencoder receives the complete heartbeat as a one-dimensional
+signal. Its encoder transforms the input into a compressed
+representation through successive convolutional layers and a
+bottleneck, while its decoder attempts to reconstruct the original
+waveform from this representation.
+
+The application calculates the mean squared reconstruction error
+between the input heartbeat and its reconstructed version. This
+value is used as the autoencoder's anomaly score:
+
+\[
+S_{\mathrm{AE}}
+=
+\frac{1}{250}
+\sum_{i=1}^{250}
+\left(x_i-\hat{x}_i\right)^2
+\]
+
+where $x_i$ represents the normalized input sample and $\hat{x}_i$
+represents the corresponding reconstructed sample.
+
+A larger reconstruction error indicates that the autoencoder had
+greater difficulty reproducing the input heartbeat. Under the
+normal-only training strategy used in this project, this may indicate
+that the heartbeat contains patterns that differ from those learned
+from normal training examples.
+
+\paragraph{Isolation Forest.}
+
+The Isolation Forest analyses the complete 250-sample heartbeat
+and produces an anomaly score using its decision function.
+
+The application takes the negative value of this function:
+
+\[
+S_{\mathrm{IF}}(x)
+=
+-\operatorname{decision\_function}(x)
+\]
+
+The sign is reversed so that larger values correspond to more
+anomalous observations, following the score convention used by the
+other detectors.
+
+Unlike the autoencoder, Isolation Forest does not reconstruct the
+signal. Instead, it identifies observations that are relatively
+easy to isolate from the rest of the data through its collection
+of isolation trees.
+
+\paragraph{Prediction-based MLP.}
+
+The prediction-based MLP uses a different strategy based on temporal
+prediction. Instead of reconstructing the complete heartbeat, it
+receives the first 200 samples and attempts to predict the remaining
+50 samples.
+
+The prediction error is then calculated using the mean squared
+difference between the predicted segment and the actual final
+segment:
+
+\[
+S_{\mathrm{MLP}}
+=
+\frac{1}{50}
+\sum_{i=201}^{250}
+\left(x_i-\hat{x}_i\right)^2
+\]
+
+where $x_i$ denotes the actual sample and $\hat{x}_i$ denotes
+the value predicted by the MLP.
+
+A higher prediction error indicates that the model had greater
+difficulty predicting the final part of the heartbeat from its
+initial part. This error is therefore used as the anomaly score
+for the prediction-based detector.
+
+\subsubsection{Threshold-Based Classification}
+
+The three anomaly scores are not interpreted directly as final
+classifications. Each score is compared with a decision threshold
+loaded from the corresponding configuration file.
+
+For a given detector, the classification rule is:
+
+\[
+\hat{y}
+=
+\begin{cases}
+1, & \text{if } S(x) > T,\\
+0, & \text{otherwise},
+\end{cases}
+\]
+
+where $S(x)$ is the anomaly score, $T$ is the detector-specific
+threshold, and $\hat{y}=1$ represents an anomaly alert.
+
+Consequently, when the score exceeds its threshold, the application
+displays an alert indicating an unusual heartbeat. Otherwise, it
+displays that no anomaly was detected by that particular model.
+
+An important point is that the three thresholds are independent.
+The autoencoder, Isolation Forest and prediction-based MLP calculate
+their scores differently, so their numerical values cannot be
+compared directly. Each score must be evaluated against the
+threshold established for its own detector.
+
+The application presents the results in three separate cards,
+one for each model. Each card includes the model name, a short
+description of its detection principle, the calculated anomaly
+score, the corresponding decision threshold and the resulting
+classification.
+
+A summary is also displayed indicating how many of the three
+models raised an anomaly alert for the selected heartbeat. This
+provides a compact overview of the detectors' outputs while
+preserving their individual decisions.
+
+The displayed scores should not be interpreted as probabilities
+or as calibrated measures of the likelihood that a heartbeat
+is abnormal. They are model-specific anomaly scores whose
+interpretation depends on the corresponding threshold.
+
+\subsubsection{Autoencoder Reconstruction Visualization}
+
+In addition to displaying the numerical detection results, the
+application provides a graphical comparison between the normalized
+input heartbeat and the heartbeat reconstructed by the
+convolutional autoencoder.
+
+The original signal is plotted as a continuous curve, while the
+reconstructed signal is displayed using a dashed curve. Comparing
+the two waveforms allows the user to observe how closely the
+autoencoder reproduces the input.
+
+The application also calculates the squared reconstruction error
+at each individual sample:
+
+\[
+e_i = (x_i-\hat{x}_i)^2
+\]
+
+Unlike the overall anomaly score, which averages the errors across
+all 250 samples, these individual errors preserve information
+about where reconstruction differences occur along the waveform.
+
+To highlight the regions with the largest reconstruction errors,
+the application calculates the 90th percentile of the sample-level
+errors. Samples whose errors exceed this value are marked using
+red points on the graph. These points therefore correspond to
+the largest 10\% of reconstruction errors within the selected
+heartbeat.
+
+This visualization provides a more detailed view of the
+autoencoder's reconstruction behaviour by indicating which
+parts of the waveform contribute most strongly to the
+reconstruction error.
+
+However, these highlighted points should not be interpreted
+as independently detected abnormal regions or as a clinical
+explanation of the heartbeat. They indicate where the
+autoencoder reconstructed the signal less accurately. The
+application also displays these points for normal heartbeats,
+since the visualization is based on the relative distribution
+of reconstruction errors within each individual signal.
+
+\subsubsection{Error Handling and Implementation Considerations}
+
+Several checks are included to make the application more robust
+during use. Invalid uploaded files are rejected before inference,
+and model files produce explicit error
+messages rather than allowing the analysis to continue with
+incomplete inputs.
+
+The application also separates the model-specific thresholds
+from the model implementations. This makes it possible to
+load the decision thresholds selected during experimentation
+without modifying the neural network architectures or
+recalculating the thresholds each time a heartbeat is analyzed.
+
+Overall, the application provides an interface connecting the
+data input stage, the three trained anomaly detectors, their
+threshold-based decisions and the reconstruction visualization.
+It serves as an interactive demonstration of the models developed
+in this project and allows their outputs to be examined on
+individual ECG heartbeats.
+
+\subsection{User Guide}
+
+The application is publicly accessible through a web interface deployed on
+Streamlit Community Cloud. Users can submit ECG heartbeats and obtain the
+predictions of the three models without installing anything or writing code:
+
+\begin{center}
+\url{https://ecg-anomaly-detection-dl-project.streamlit.app}
+\end{center}
+
+If the application has not been used for some time, it may be asleep and need a
+moment to restart.
+
+\paragraph{Preparing an Input File}
+Users can upload their own ECG heartbeat as a CSV file.
+The file must contain exactly 250 finite numbers, with no header or other
+text, written either one per line or on a single comma-separated line. For
+the results to be meaningful, the beat should resemble the training data: lead
+MLII, sampled at 360\,Hz, with the main peak near sample 100. The application
+checks the number of values and that they are finite, but not these signal
+properties. It normalizes each beat itself, so the values need not be
+normalized beforehand.
+
+\paragraph{Ready-Made Demonstration Files}
+The folder \path{demo_samples} of the project repository
+(\url{https://github.com/meriemm12/ecg-anomaly-detection}) contains six
+ready-to-use CSV files, so that anyone can test the application without
+preparing data. Three are normal heartbeats (\path{normal_01.csv} to
+\path{normal_03.csv}) and three are abnormal (\path{abnormal_01.csv} to
+\path{abnormal_03.csv}), all taken from the MIT-BIH test set. To use one,
+download it from GitHub and upload it in the application. The folder's README
+gives the true label of each file. The three abnormal files illustrate that the
+models can disagree: the first is detected by none of them, the second by the
+autoencoder only and the third by all three. These examples are selected for
+demonstration and do not measure performance.
+
+\paragraph{Analyzing a Heartbeat}
+\begin{enumerate}
+    \item Open the application with the link above.
+    \item Upload a CSV file.
+    \item Read the results, which appear automatically. No model selection or
+    parameter setting is required.
+\end{enumerate}
+
+\paragraph{Understanding the Results}
+The application first plots the normalized heartbeat. It then shows one card
+for each model (autoencoder, Isolation Forest and prediction MLP) with its
+anomaly score, its alarm threshold and its decision. A beat is flagged only if
+the score is above the threshold. A summary states how many of the three models
+raised an alarm. Scores are not probabilities, and each model has its own
+scale.
+
+A second plot compares the input with the autoencoder's reconstruction and
+marks the 10\% of samples with the largest errors. These marks appear for every
+beat, including normal ones, so they are not by themselves a sign of an
+anomaly.
+
+\paragraph{Responsible Use}
+The application is an educational prototype and not a diagnostic tool. A result
+of ``no anomaly detected'' does not mean that a heart is healthy, since the
+models miss most abnormal beats. Because the application is public, users
+should not upload data that could identify a person.
+
+\subsection{Application Screenshots}
+
+\paragraph{Home Page}
+Figure~\ref{fig:app_home} shows the first screen. The banner states the purpose
+of the application, and a notice says that it is not a medical diagnostic tool.
+Below, the user can upload a CSV file.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/app_home.jpg}
+    \caption{Home page of the application.}
+    \label{fig:app_home}
+\end{figure}
+
+\paragraph{Normal Heartbeat}
+Figure~\ref{fig:app_normal} shows the analysis of a normal heartbeat. There is
+one card for each model, with its anomaly score, its threshold and its decision.
+A score that does not exceed the threshold gives the message ``No anomaly
+detected''.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/app_normal.jpg}
+    \caption{Results for a normal heartbeat.}
+    \label{fig:app_normal}
+\end{figure}
+
+\paragraph{Abnormal Heartbeat}
+Figure~\ref{fig:app_abnormal} shows an abnormal heartbeat that all three models
+flag. Each score is above its model's threshold, so each card shows an alarm.
+This is a favourable case: most abnormal test beats are not detected by all
+three models.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/app_abnormal.jpg}
+    \caption{An abnormal heartbeat detected by all three models.}
+    \label{fig:app_abnormal}
+\end{figure}
+
+\paragraph{Autoencoder Reconstruction}
+Figure~\ref{fig:app_reconstruction} compares an input beat with the beat rebuilt
+by the autoencoder. The further apart the two curves are, the larger the error.
+The marked points are the 10\% of samples with the largest errors, which shows
+where the model struggled. In this example, only the autoencoder raises an
+alarm.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/app_reconstruction.jpg}
+    \caption{Input and reconstructed heartbeat, with the largest errors marked.}
+    \label{fig:app_reconstruction}
+\end{figure}
+
+\paragraph{Displayed Limitations}
+Figure~\ref{fig:app_limitations} shows the limitations listed in the application
+itself, so that users see them when reading the results.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/app_limitations.jpg}
+    \caption{Limitations displayed in the application.}
+    \label{fig:app_limitations}
+\end{figure}
+
+\subsection{Limitations}
+
+\paragraph{Abnormal Beats Can Appear Normal}
+The most important limitation is that an abnormal heartbeat can be reported as
+normal. Figure~\ref{fig:app_false_normal} shows the demonstration file
+\path{abnormal_01.csv}. Its true label is abnormal, yet all three models report
+``No anomaly detected''.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/app_false_normal.jpg}
+    \caption{A false negative: an abnormal heartbeat
+    (\texttt{abnormal\_01.csv}) that none of the models flags.}
+    \label{fig:app_false_normal}
+\end{figure}
+
+This is not a software fault: the application computed each score and compared
+it with its threshold as designed. It is an error of the detection method. All
+three scores are below their thresholds, which means that this beat does not
+look unusual enough to the models. A lower threshold could detect more such
+beats, but it would also raise more false alarms. Other possible reasons are
+that the models judge only the shape of one normalized beat, without its
+amplitude or its timing relative to neighbouring beats. We did not test which
+of these applies to this example.
+
+Such errors are common: on the test set, 73\% of abnormal beats were missed by
+all three models. A negative result must therefore never be read as proof that a
+heartbeat is normal.
+
+\paragraph{Other Limitations}
+\begin{itemize}
+    \item The application analyses one heartbeat at a time and cannot process a
+    continuous recording.
+    \item It does not check the lead, sampling rate or peak position, so an
+    unsuitable signal still receives a result.
+    \item The thresholds are fixed and not adapted to the patient.
+    \item The models were tested on only 7 patients from one database.
+    \item The scores are not probabilities and give no measure of confidence.
+    \item The free hosting service may need time to restart.
+\end{itemize}
+
+
+
+
+
+\section{Discussion}
+
+\subsection{Interpretation of Results}
+
+On the test set, Isolation Forest performed best among the three models,
+followed by the convolutional autoencoder, while the prediction MLP performed poorly.
+Best does not mean sufficient: at its threshold, Isolation
+Forest still missed 1\,284 of the 1\,620 abnormal beats (79\%).
+Over five seeds its mean recall was even lower, 0.154, although it still ranked
+first on average.
+None of the
+three detectors is reliable enough to screen heartbeats.
+
+\paragraph{What worked:}
+Training on normal beats only was enough for two detectors to rank abnormal
+beats well: the test ROC-AUC was 0.948 for Isolation Forest and 0.908 for the
+autoencoder. Adding a bottleneck was essential for the autoencoder, since the
+first version rebuilt abnormal beats even better than normal ones.
+
+\paragraph{What did not work:}
+Good ranking did not lead to high detection. At the chosen thresholds, the
+recall was only 0.207 for Isolation Forest and 0.149 for the autoencoder. The
+error analysis suggests that one global threshold does not suit every patient:
+for some patients the abnormal beats were ranked almost perfectly but stayed
+below the threshold. The MLP failed to separate the classes. A likely reason is
+its design, which never predicts the main spike of the beat.
+
+\paragraph{Why the simpler methods did well.}
+Isolation Forest performed best, and even the Z-score rule ranked beats better
+than the autoencoder. A likely explanation is that the beats are short, aligned
+on their peak and normalized, so that deviations at each sample position are
+already informative. The neural networks were also trained with one
+configuration each. These explanations were not tested.
+
+\subsection{Comparison with Research Questions}
+
+\paragraph{Which detector best finds abnormal beats in unseen patients?}
+Among the three, Isolation Forest, with the highest ROC-AUC, PR-AUC and
+F1-score at beat level and the highest recall and F1-score at event level.
+However, its beat-level recall of 0.207 means that it does not detect abnormal
+beats well enough. This comparison rests on 7 test patients.
+With so few patients, the ranking could differ on another sample.
+
+
+\paragraph{Can a classical baseline match or exceed a neural network?}
+In this study, yes. Isolation Forest exceeded both neural models and trained in
+1.4\,s. This does not show that classical methods are better in general, because
+few architectures and settings were tried.
+The Z-score baseline also exceeded the autoencoder in ranking performance.
+
+\paragraph{Can the system show which part of a beat triggered an alarm?}
+Partly. For the autoencoder, the application marks the samples with the largest
+reconstruction errors. This shows where the model struggled, but it was not
+checked against medical knowledge, and it does not explain the decisions of the
+other two models.
+
+\subsection{Limitations}
+
+\begin{itemize}
+    \item \textbf{Data.} One database, one lead, 43 patients and only 7 test
+    patients. Patient 203 produced most of the false alarms.
+    \item \textbf{Representation.} Per-beat normalization removes amplitude
+    differences, and the fixed window drops the time between beats.
+    \item \textbf{Protocol.} Test results were seen before the autoencoder was
+    revised, so the test set was not completely untouched.
+    \item \textbf{Ablation.} The bottleneck comparison also changed the random
+    seed and number of parameters, and only one bottleneck size was tested.
+    \item \textbf{Drift.} Only one simulated shape and strength were studied.
+\end{itemize}
+
+\paragraph{Ethical aspects.}
+The data are public and no personal data were collected. The application must
+not be used for diagnosis: most abnormal beats are missed, so a negative result
+could give false reassurance. The data come from a small group recorded decades
+ago at one hospital, and performance across age, sex or other groups was not
+studied. Users of the public application should not upload identifiable data.
+
+\subsection{Future Improvements}
+
+\begin{itemize}
+    \item Adapt the threshold to each patient using a short period of their
+    normal beats.
+    \item Add timing information, such as the interval to the previous beat.
+    \item Redesign the prediction task so that the main spike is predicted.
+    \item Compare several bottleneck sizes and add an LSTM or Transformer model.
+    \item Test on more patients and on a second ECG database.
+\end{itemize}
+
+\section{Conclusion}
+
+\subsection{Summary}
+This project studied the detection of abnormal heartbeats in ECG signals using
+models trained on normal beats only. Beats from the MIT-BIH Arrhythmia Database
+were split by patient, and a convolutional autoencoder, an Isolation Forest and
+a prediction-based MLP were compared through beat-level, event-based,
+threshold, drift, seed and error analyses. The models were made available in a
+public web application.
+
+\subsection{Main Findings}
+\begin{itemize}
+    \item Isolation Forest performed best, with a test ROC-AUC of 0.948 and an
+    F1-score of 0.313 for the saved model, followed by the autoencoder (0.908
+    and 0.196). The ranking was the same for the five-seed means.
+    \item The prediction MLP performed poorly, with a test ROC-AUC of 0.544.
+    \item Good ranking did not give high detection: even the best model missed
+    79\% of abnormal beats at its threshold.
+    \item The autoencoder needed a bottleneck: without it, abnormal beats were
+    rebuilt even better than normal ones.
+    \item Errors depended strongly on the patient, and one global threshold did
+    not suit all of them.
+    \item A simple Z-score rule (ROC-AUC 0.942) ranked beats better than the
+    autoencoder, so the added complexity of the neural networks was not justified
+    in this setting.
+
+
+\end{itemize}
+These results rest on only 7 test patients from one database. None of the models
+is suitable for medical use.
+
+\subsection{Future Work}
+The first priority is to adapt the threshold to each patient, using a short
+period of their normal beats. Other directions are to add the time between
+beats as an input, to redesign the prediction task so that the main spike is
+predicted, and to test more architectures on more patients and on a second ECG
+database.
+
+\addcontentsline{toc}{section}{References}
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\newpage
+\section*{AI and External Resources Statement}
+\addcontentsline{toc}{section}{AI and External Resources Statement}
+
+\subsection*{AI tools:}
+
+ChatGPT and Claude were used as supporting tools in this project.\\
+
+Each of them assisted in different stages of the work. ChatGPT was used for the overall structure of the project and helped with the dataset selection by reviewing and suggesting several possible datasets. It was then used for coding, debugging and interpreting some of the results. It was also used to organize the sections of the report and improve the wording of some parts. ChatGPT assisted in all aspects related to the application creation and helped solve technical issues and create the project repository.\\
+
+Claude AI helped plan the workflow of the project. It was used to write, review and correct large parts of the code. It made a significant contribution by proposing better and more efficient methods that helped improve the correctness of the work and justify the results. Claude was also used to generate the code for the plots and create the autoencoder architecture diagrams. Regarding the report, Claude helped improve the wording and organize the results in a more accurate and understandable way. It also suggested some references and helped draft and revise large parts of the report text.\\
+
+The use of these tools was interactive and involved repeated review, testing, correction and refinement. Code suggestions were examined, adapted and tested by the author, who made the final decisions regarding the implementation and experimental methodology.
+
+\subsection*{External resources:}
+MIT-BIH Arrhythmia Database (PhysioNet); Python libraries \texttt{wfdb},
+NumPy, pandas, PyTorch, scikit-learn, SciPy, Matplotlib and Streamlit; GitHub,
+Streamlit Community Cloud and Overleaf.
+\newpage
+\section*{Author Contributions}
+\addcontentsline{toc}{section}{Author Contributions}
+
+The project was initially planned as a collaborative project involving a team of four members. One of the members carried out the initial data exploration and prepared the initial code, with guidance from the author, who reviewed and modified this work to make it suitable for the project requirements. Following the withdrawal of the other team members, including the member who contributed to the initial stage, the author revised the initial work and project plan and completed all the remaining stages of the project independently.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+Task & Done by \\
+\midrule
+Initial dataset exploration and preparation & A classmate, under the author's guidance \\
+Revision and adaptation of data preparation code & Hamzaoui Meriem \\
+Models, experiments and evaluation & Hamzaoui Meriem \\
+Application, deployment and repository & Hamzaoui Meriem \\
+Report & Hamzaoui Meriem \\
+\bottomrule
+\end{tabular}
+\caption{Author contributions}
+\end{table}
+
+
+\newpage
+
+% Report sections will go here
+
+\end{document}
